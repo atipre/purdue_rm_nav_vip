@@ -1,0 +1,17 @@
+# ALL values are placeholders. Units: m, kg, radians, Hz. Not measured Purdue CAD.
+profile: provisional_diff_drive
+length: 0.60
+width: 0.45
+height: 0.20
+mass: 20.0
+base_height: 0.22
+wheel_radius: 0.10
+wheel_width: 0.04
+wheel_separation: 0.54
+wheel_mass: 0.50
+caster_radius: 0.04
+caster_x: 0.23
+lidar_pose: [0.15, 0.0, 0.18, 0.0, 0.0, 0.0]
+imu_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+scan_rate: 10.0
+imu_rate: 100.0

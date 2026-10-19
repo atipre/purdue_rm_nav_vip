@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>prm_sentry_interfaces</name><version>0.1.0</version>
+  <description>Simulation-only chassis command ownership and watchdog.</description>
+  <maintainer email="maintainers@example.invalid">Purdue sentry project (contact pending)</maintainer>
+  <license>Apache-2.0</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend><depend>rcl_interfaces</depend><depend>geometry_msgs</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

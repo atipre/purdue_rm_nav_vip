@@ -1,0 +1,9 @@
+build/
+install/
+log/
+__pycache__/
+.pytest_cache/
+*.bag
+*.db3
+*.mcap
+results/

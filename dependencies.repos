@@ -1,0 +1,3 @@
+# Baseline uses binary Humble/Fortress packages only. No source imports required.
+# Audit references are siblings, never import them into this workspace's src/.
+repositories: {}

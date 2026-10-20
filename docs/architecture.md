@@ -1,35 +1,56 @@
-# Architecture and implementation boundary
+# Architecture — provisional omni slice, October 20, 2026
 
-The shipped execution path is `sim.launch.py`: Fortress Physics + DiffDrive + OdometryPublisher + Sensors/Imu systems, `ros_gz_bridge`, one robot_state_publisher, one C++ command gate. It uses Ubuntu 22.04/Humble/Fortress, matching the reference simulator's `gz_version=6`. No runtime migration and no Classic plugin mixing. Binary packages supply the upstream algorithms; no extra source packages are imported.
+The default launch uses Fortress Physics, Sensors, Imu and upstream OdometryPublisher; one original Purdue GuardedOmniDrive system; one ROS–Gazebo bridge; one robot_state_publisher; and one C++ command gate. Target remains Ubuntu 22.04 / Humble / Fortress. No Classic plugins or runtime migration.
 
-`prm_sentry_description` owns a numeric YAML profile, an SDF template and the small Python model expander used by launch. It computes box/cylinder/sphere inertias and one matching fixed-sensor URDF from a single parameter set. This avoids an unavailable Xacro dependency without introducing a runtime description node. `prm_sentry_sim` owns a bounded 12×10 m world, spawning and bridges. `prm_sentry_interfaces` contains a real C++ runtime command policy, not custom message definitions. Bringup/evaluation packages will be added when their runtime implementations exist; there are no empty packages.
+## Model and drive
+
+The user confirmed omni capability. The photograph supports double-row omni-style wheels, an elevated frame/overhang, and a separate launcher assembly. Wheel kinematics and all numerical dimensions remain unconfirmed. The default YAML has a new provisional_omni profile; the older differential profile is an explicitly selected diagnostic.
+
+Omni geometry is generated once into SDF and a matching URDF. Fixed box links represent the chassis, uprights, top beam and neutral launcher; each has an analytic mass/inertia. Explicit low-friction spherical contacts support the proxy. Decorative paired wheel disks are not an assertion about wheel count, axle layout, roller dynamics or encoder feedback. The tower mount is fixed to the chassis and launcher yaw/pitch are held fixed at neutral as reversible assumptions.
+
+GuardedOmniDrive is a bounded planar body-wrench servo. It rotates measured world XY velocity into body axes, computes velocity error, limits the total planar force, rotates that force back to world axes, and limits yaw torque. Gravity and contacts remain the responsibility of Fortress physics. It applies no commanded Z/roll/pitch support. Stability, pushing against obstacles and braking must be measured on the host; the proxy is not a validated model of Purdue traction.
+
+The simulator-side guard reuses the same tested CommandPolicy as the ROS gate. It independently clamps XY norm/yaw, rejects nonfinite/unsupported axes, and expires receipt freshness after 0.5 steady seconds. Expiration requests zero velocity through bounded braking forces, not an instantaneous freeze. A simulation pause does not refresh command age; stale commands are zero on resume. Backward simulation time clears the command/odometry state; restart the world for repeatable tests.
+
+## Command and feedback path
 
 ```mermaid
 flowchart LR
-  Manual[Manual Twist] --> Gate[C++ command gate]
-  Future[Future Nav2 Twist] --> Gate
-  Gate --> Bridge[ROS-Gazebo bridges]
-  Bridge --> Drive[Fortress DiffDrive]
-  Drive --> Wheel[Wheel odometry and TF]
-  Sensors[Laser and IMU] --> Bridge
-  Truth[World pose] --> Bridge
-  Bridge --> ROS[ROS sensor and odometry topics]
+  Input[Selected manual OR autonomous Twist] --> Gate[C++ ROS command gate]
+  Gate --> Bridge[One-way ROS-to-Gazebo bridge]
+  Bridge --> Guard[Simulator watchdog and omni wrench proxy]
+  Guard --> Physics[Fortress physics and contacts]
+  Guard --> Odom[Open-loop command-integrated odom and TF]
+  Physics --> Truth[Upstream world-pose OdometryPublisher]
+  Sensors[Diagnostic scan and IMU] --> ROS[One-way Gazebo-to-ROS bridges]
+  Truth --> ROS
+  Odom --> ROS
 ```
 
-Only one gate input is selected when launching. The graph's two input possibilities are mutually exclusive subscriptions. The gate does no frame rotation because both command reference point and axes are base_link. It rejects unsupported axes/nonfinite values, saturates supported axes, and uses steady time for a 0.3 s freshness watchdog even during a simulation pause. With unstamped Humble Twist it measures receipt age, not originating-command age. A future delayed network/hardware path needs a stamped command contract. SIGINT/SIGTERM requests a final zero before ROS context shutdown; delivery is best effort if the bridge has already exited. Crashing/killing the gate cannot guarantee stopping a separately running simulator because DiffDrive retains its last command. The launch shuts down the coupled simulation when the gate exits. This is a simulation policy, not a hardware emergency stop.
+All Twist axes and reference points are base_link. No velocity-reference rotation or displaced-origin conversion is needed in the current contract. XY saturation preserves direction and bounds total speed, including diagonal commands. Source selection is one subscription remapped at launch; inactive input is not consumed. Immutable gate parameters come from the selected YAML.
 
-The provisional drive has physical wheel joints, two sliding sphere supports and collision geometry. No claim is made that its tire friction, mass, inertia or motion fidelity matches Purdue. Lateral motion would require replacing the drive model and policy with a confirmed holonomic implementation, then selecting an appropriate Nav2 controller. PolarBear's pursuit controller emits lateral velocity and is unsuitable for this differential profile. Planned initial navigation uses upstream NavFn plus DWB with zero Y samples and a body-footprint-derived costmap, not a custom planner.
+The ROS gate expires in 0.3 wall seconds and publishes at 50 Hz wall time. Its SIGINT/SIGTERM handler sends a final zero while the ROS context is alive; delivery is best effort if the bridge has already exited. The independent simulator guard handles disappearance of the gate/bridge command stream while Gazebo remains alive. The launch also requests coupled shutdown on any required-process exit. This is not a hardware emergency stop or a security boundary; ROS topics are not access-controlled.
 
-## Localization modes and next vertical slice
+Omni /sim/odom integrates the guarded command twist using exact constant-twist SE(2) integration and simulation dt. It starts at zero; pose is in odom and twist in base_link. It intentionally differs from actual physics under acceleration, braking and contact. It is neither measured wheel odometry nor a sensor-based estimate. /sim/ground_truth is independently produced from simulator world pose at the model origin, which coincides with base_link. Ground-truth TF is not bridged. Legacy differential mode instead uses built-in DiffDrive's wheel odometry.
 
-Current mode is **manual wheel odometry only**. DiffDrive produces odom→base_link and wheel-integrated `/sim/odom`. `/sim/ground_truth` is a separate world-pose observation, not a localization estimate. There is no map→odom publisher, map server, Nav2 goal server or LIO node in the current launch.
+## Sensors and transforms
 
-Stage 3 will add mutually exclusive `localization:=ground_truth|amcl` bringup, after physical/sensor checks pass. Retain wheel odometry as the sole odom→base_link producer. In ground_truth mode compute a time-aligned correction:
+The low scanner uses debug_scan_link, 720 horizontal rays, 0.1–12 m, 10 Hz. The generic IMU uses imu_link at 100 Hz. The tower's lidar_mount_link and launcher's camera_mount_link have no sensor plugins; no exact Livox model, camera intrinsics, acquisition pattern, per-point timing or IMU hardware placement is claimed. Fixed mounts are generated consistently into SDF and URDF. Self-returns and scanner field of view need runtime inspection before perception reuse.
 
-`T_map_odom(t) = T_map_base_GT(t) * inverse(T_odom_base_wheel(t))`.
+Only the drive produces odom-to-base_link. robot_state_publisher owns the fixed structural/mount edges. Standalone sim has no map-to-odom publisher; navigation explicitly adds the correction below. All ROS nodes use_sim_time=true; steady time is used only for freshness and publication scheduling, not data timestamp generation. Namespace is single-robot root, data under /sim, global /tf and /tf_static, unprefixed frame IDs. No multi-robot support is implied.
 
-Define map axes against the training world and include the world→map origin convention. Account for the elevated base_link origin and spawn settling; use planar XY/yaw deliberately for Nav2. Do not publish the world pose as both transform edges, and do not call a static map→odom identity plus drifting wheel odometry “ground truth navigation.” In AMCL mode disable that correction publisher completely: AMCL alone produces map→odom from `/sim/scan`, the matching occupancy map and wheel TF. An optional later SLAM Toolbox mapping mode also exclusively owns map→odom. Ground truth remains available solely as independent evaluation data.
+## Ground-truth Nav2 baseline (implemented, host goal test pending)
 
-Generate the Stage 3 occupancy map from the training world's box footprints (same origin/resolution, walls and obstacles), or scan and save it with SLAM Toolbox. Check map alignment against Gazebo before goal trials. The baseline world is self-contained; no external PCD is needed. Sensor-based localization is a required later deliverable; ground truth does not demonstrate it.
+prm_sentry_bringup launches upstream map_server, NavFn, controller_server with DWB, behavior_server with Wait only, bt_navigator, a lifecycle manager and optional RViz. DWB samples X/Y/yaw; no PolarBear pursuit controller is copied. Baseline tuning precedes comparisons with alternative algorithms. The speed ceiling is 0.3 m/s total XY and 0.8 rad/s yaw, further bounded by the profile. Acceleration per XY axis is bounded so diagonal acceleration stays within the proxy limit. These are provisional software settings, not hardware constraints.
 
-A physically meaningful LIO path needs verified cloud field types, acquisition times/scan order, motion distortion, calibrated LiDAR↔IMU transforms, synchronized simulation timestamps and a matching prior map for relocalization. The current 2D scan has no per-point timing or 3D cloud. AMCL is therefore the chosen next localization baseline; adding fabricated time fields is explicitly excluded.
+The official TurtleBot4 Humble maze has preserved collision geometry and poses. The build rasterizes all static boxes at 5 cm resolution into a self-contained map; thin boundary walls survive conservative cell/box intersection. Outside the 20 m square is unknown. No robot inflation is baked into the map. Unsupported rotated/mesh/moving obstacles fail map generation instead of producing a misleading map. A conservative rectangular footprint is projected from the selected robot's physical collision geometry, including high overhangs; costmaps add 2 cm padding. Profile geometry is still provisional.
+
+Nav2 owns /sim/cmd_vel_autonomous while the gate selects that source. Only FollowPath produces nonzero motion; recovery behaviors clear costmaps and wait, not blind reverse or spin. An active manual subscription is never added. DWB and bt_navigator use the physical ground-truth twist for current velocity, not command-integrated odom twist. This deliberately leaks truth into the debugging mode and must change before evaluating sensor-based localization.
+
+The C++ ground_truth_correction node is simulation-only and the sole map-to-odom publisher in this launch. It accepts world/base_link truth and odom/base_link dead reckoning. Map coordinates equal world coordinates, including the physical elevated base pose. With dead reckoning retained, it computes:
+T_map_odom(t) = T_map_base_GT(t) * inverse(T_odom_base_dead_reckoning(t)).
+Samples are matched at identical timestamps, or odom is interpolated between bracketing samples at the ground-truth timestamp (linear position, quaternion SLERP, maximum bracket 50 ms). No extrapolation or forward-dating is used. Buffers are bounded; stale/invalid/frame-mismatched input is rejected and backward clock jumps clear history. A warning identifies missing aligned input. The composed map-to-base transform therefore represents physical truth without counting movement twice. Unit tests cover displaced/rotated odom, yaw wrap, invalid poses and no extrapolation; live TF alignment remains a host check.
+
+localization:=ground_truth is the only accepted mode. There is no AMCL or LIO running alongside it. A later estimated mode must remove this node, remove ground-truth velocity from navigation, and supply one estimated map-to-odom transform.
+
+Later AMCL can use diagnostic scans and an omni motion model to establish a flat-world software baseline. Replacing the diagnostic scanner with a confirmed 3D LiDAR pipeline requires validating fields, scan pattern, timing, mounting and self-filtering. Ramps are excluded from the current scope. Navigation, perception fidelity and hardware deployment are not completed by this slice.

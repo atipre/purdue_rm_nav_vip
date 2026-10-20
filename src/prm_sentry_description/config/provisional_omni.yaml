@@ -1,0 +1,65 @@
+# Omni capability: user confirmed. ALL numeric geometry/dynamics remain placeholders.
+# Photo IMG_20261020_094649204_HDR.jpg informs structure only; no dimensions extracted.
+profile: provisional_omni
+length: 0.70
+width: 0.50
+height: 0.16
+mass: 20.0
+base_height: 0.18
+support_radius: 0.08
+support_x: 0.24
+support_y: 0.24
+support_mass: 0.25
+wheel_visual_radius: 0.10
+scan_rate: 10.0
+imu_rate: 100.0
+max_linear_speed: 0.5
+max_angular_speed: 1.0
+command_timeout: 0.3
+backend_timeout: 0.5
+velocity_gain: 10.0
+max_acceleration: 1.0
+yaw_torque_gain: 10.0
+max_torque: 15.0
+# Fixed neutral launcher: moving relationships not established from the photo.
+parts:
+  tower_left_link:
+    parent: base_link
+    pose: [-0.20, 0.20, 0.55, 0, 0, 0]
+    size: [0.04, 0.04, 0.95]
+    mass: 0.8
+  tower_right_link:
+    parent: base_link
+    pose: [-0.20, -0.20, 0.55, 0, 0, 0]
+    size: [0.04, 0.04, 0.95]
+    mass: 0.8
+  tower_link:
+    parent: base_link
+    pose: [0.08, 0, 1.05, 0, 0, 0]
+    size: [1.0, 0.48, 0.04]
+    mass: 1.0
+  gimbal_yaw_link:
+    parent: base_link
+    pose: [0.02, 0, 0.25, 0, 0, 0]
+    size: [0.24, 0.26, 0.08]
+    mass: 1.0
+  gimbal_pitch_link:
+    parent: gimbal_yaw_link
+    pose: [0.08, 0, 0.14, 0, 0, 0]
+    size: [0.42, 0.20, 0.18]
+    mass: 1.0
+mounts:
+  lidar_mount_link:
+    parent: tower_link
+    pose: [0.40, 0, -0.07, 0, 0, 0]
+  camera_mount_link:
+    parent: gimbal_pitch_link
+    pose: [0.12, 0, 0.12, 0, 0, 0]
+  imu_link:
+    parent: base_link
+    pose: [0, 0, 0, 0, 0, 0]
+  debug_scan_link:
+    parent: base_link
+    pose: [0.39, 0, 0.10, 0, 0, 0]
+# lidar_mount_link/camera_mount_link are mounting placeholders, not sensor emulations.
+# /sim/scan is a LOW diagnostic planar scanner, not the elevated Livox sensor.

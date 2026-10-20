@@ -2,9 +2,13 @@
 
 Target Ubuntu 22.04, ROS 2 Humble, Ignition Fortress (Gazebo 6).
 Keep sibling references read-only and outside src. Never launch real UART nodes here.
-Treat provisional_diff_drive as a placeholder, not Purdue hardware fidelity.
+Default provisional_omni reflects user-confirmed omni capability; all geometry is provisional.
+Keep provisional_diff_drive only as a diagnostic profile. Neither represents measured Purdue hardware.
+Preserve the user's robot photo unchanged; do not infer dimensions or exact sensor models from it.
 Use C++ for runtime policy, Python for launch/model generation, YAML/SDF for assets.
 Run colcon build --symlink-install and colcon test; report unavailable runtime checks.
 Maintain one producer per TF edge. Never enable ground-truth TF and estimated TF together.
 Preserve provenance and license notices for any future imported source.
+Preserve official TurtleBot4 maze collision layout; keep its pinned revision and Apache notices.
+Nav2 ground_truth mode is debugging only; never call it sensor-localization validation.
 Do not invent achieved milestone dates, simulation evidence, hardware values or protocols.

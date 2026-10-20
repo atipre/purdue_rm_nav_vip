@@ -1,21 +1,34 @@
-# Hardware questions and provisional values
+# Hardware evidence and open questions — October 20, 2026
 
-No current chassis measurements were supplied. ALL YAML numeric values are placeholders; inferred software integration evidence is separately listed below. No placeholder is described as measured or Purdue-accurate.
+The developer is implementing this project alone. Mechanical and controls are information providers, not assigned software owners. All numeric model values remain provisional.
 
-| Required input | Current evidence / provisional choice | Impact | Owner to obtain |
-|---|---|---|---|
-| Chassis kinematics, wheel count/roller geometry | Current upstream Purdue model uses planar motion; UART has X/Y fields. Neither proves the current sentry drive. Provisional two-wheel differential drive | Replaces drive system, policy Y-axis rules and Nav2 controller | P1 + controls |
-| CAD and collision envelope | No confirmed CAD; box 0.60×0.45×0.20 m | Passage clearance, footprint, collision evaluation | P1 |
-| Chassis mass/center of mass/inertia | 20 kg body, analytic box inertia; 0.5 kg per wheel and 0.1 kg per caster | Stability, traction and acceleration fidelity | P1 |
-| Wheel geometry/material | radius 0.10 m, width 0.04 m, separation 0.54 m; friction coefficient 1; sliding support friction 0 | Odometry scaling and contact behavior | P1 |
-| Base reference point/height | base_link at body center, nominal world Z 0.22 m; spawn +0.005 m clearance | Odometry origin and map/ground-truth correction | P1/P2 |
-| LiDAR type, mounting xyz/rpy, obstructions | Generic planar 10 Hz scan; lidar_pose `[0.15,0,0.18,0,0,0]` relative to body center | Scan geometry/localization; cannot assert MID360 fidelity | P2 + P1 |
-| IMU type/rate/axes/extrinsics/noise | Generic ideal 100 Hz IMU at base origin | Fusion, calibration, covariance and future LIO feasibility | P2 |
-| Sensor on chassis versus moving gimbal | Fixed chassis sensor in baseline | Whether dynamic gimbal TF is required | P2 |
-| STM32 chassis command/feedback contract | Existing ControlCommunicatorNode has Twist input/UART and odom output, but current firmware contract unconfirmed | Units, signs, reference point, message ownership, rate, failure handling | P3 + controls |
-| Speed/acceleration bounds | Gate ±0.5 m/s, ±1 rad/s, 0.3 s watchdog are provisional simulation defaults | Controller tuning and later safety constraints | P3 + controls |
-| Field and navigation goals | Small synthetic world; no external arena fidelity claim | Map, scenarios, competition constraints | shared |
+## Evidence categories
 
-Parameter source: `src/prm_sentry_description/config/provisional_diff_drive.yaml`; C++ limits are immutable ROS parameters on command_gate. Base mass and gear masses are distinct; total provisional mass is 21.2 kg, not a claim of measured robot weight. Sensor mounts currently add no independent collision mass. Joint and inertial axes are documented by the source model; wheel collision cylinders rotate around Y.
+Confirmed by user: omnidirectional chassis; camera above the barrel; LiDAR on an elevated tower; flat-ground navigation first, avoiding ramps. User tentatively identified a Livox sensor and a possible control-board IMU; exact models and locations remain unconfirmed.
 
-Software facts inferred from audited code: Purdue's `src/prm_autobot_2023/launch/lidar_control_launch.py` launches `msg_MID360_launch.py`; ControlCommunicatorNode publishes base_link→laser at `[0.19,0,0.52]` and base_link→yaw_link at Z 0.478. These are historical/current repository configuration values, not verified physical mounts, so they were not copied into the provisional profile. Confirm authoritative TF ownership before combining with auto-aiming; that node already publishes chassis/sensor transforms.
+Local-only photograph: src/prm_sentry_description/IMG_20261020_094649204_HDR.jpg, SHA256 d7b18c26b35932a78d6dd82d79503d01ffc10c07a345dddc280599b0c3795a46. The image remains unchanged but is deliberately excluded from Git; a fresh clone does not contain it or require it to run. Visible rollers support an omni-wheel interpretation; a tall frame, upper overhang and articulated-looking launcher are visible. The photo does not establish scale, full wheel layout, sensor part numbers, IMU location, center of mass or which upper structures rotate together. No dimensions were measured from it.
+
+Reversible simulation assumptions: rigid tower fixed to chassis; fixed neutral yaw/pitch launcher; low diagnostic scanner separate from elevated lidar_mount_link; generic IMU at the base origin. These are not physical-robot assertions.
+
+## Provisional defaults and required inputs
+
+| Item | Current implementation | Information provider / impact |
+|---|---|---|
+| Drive | Omni body-wrench proxy; no wheel kinematics | Mechanical: all wheel positions/axle directions, diameters and roller arrangement |
+| Body | 0.70 x 0.50 x 0.16 m, base center nominal Z=0.18 m | Mechanical: full collision envelope, including armor and protrusions |
+| Upper structure | Two uprights, 1 m top beam with overhang; neutral launcher boxes | Mechanical: measured sizes/poses and moving relationships |
+| Mass | 20 kg base plus explicit per-link placeholder masses; analytic inertias | Mechanical: operating mass, component positions, CAD-derived inertia/COM |
+| Supports | Four frictionless spherical contact proxies; visual wheel rows only | Mechanical: real contact geometry and traction; replace proxy after confirmation |
+| LiDAR | Elevated mounting FRAME only, no Livox emulation | Exact label/model, orientation, scan obstruction, whether tower moves with gimbal |
+| Debug scan | 10 Hz horizontal scan at base-relative [0.39,0,0.10] | Software diagnostic only; not a hardware mount |
+| IMU | Ideal generic 100 Hz sensor in base-aligned imu_link | Controls: model, true location, axes, rate, timestamps, bias/noise |
+| Camera | Mount frame above neutral launcher; no camera images/intrinsics | Controls/mechanical: model, intrinsics, actual yaw/pitch chain if later used |
+| Motion limits | 0.5 m/s XY norm, 1 rad/s yaw; proxy acceleration bound 1 m/s² | Controls: actual translational/angular limits and stopping data |
+| Freshness | ROS gate 0.3 s, simulator backend 0.5 s, bounded braking | Controls: actual firmware timeout/manual override; no hardware guarantees here |
+| Command interface | Simulation-only body Twist at base_link origin | Controls: existing commands, units, signs, reference axes AND point, frequency |
+| Feedback | Command-integrated odom plus separate simulator world pose | Controls: authoritative available feedback, timestamp source, covariances, rates |
+| Terrain | Flat training world; ramps excluded | Define mapped keepout regions when navigation is added |
+
+Profile source: src/prm_sentry_description/config/provisional_omni.yaml. Gate limits and backend limits derive from this same profile at launch/generation. Base/structure/support/mount masses are individually included in total_mass; empty sensor-mount links have explicit 1 g placeholder masses. The low scan can intersect self-geometry; later perception needs deliberate self-filtering.
+
+Existing Purdue source is integration context, not measurement: the audited ControlCommunicatorNode has base_link-to-laser and gimbal transforms and a Twist/UART path. Its current firmware contract, signs and yaw-field meaning still need confirmation. Do not launch it alongside this simulation: it would introduce hardware access and overlapping TF ownership.

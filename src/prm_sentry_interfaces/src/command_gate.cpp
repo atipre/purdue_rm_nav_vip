@@ -28,14 +28,18 @@ public:
     const auto max_v = declare_parameter("max_linear_speed", 0.5, descriptor);
     const auto max_w = declare_parameter("max_angular_speed", 1.0, descriptor);
     const auto timeout = declare_parameter("command_timeout", 0.3, descriptor);
-    policy_ = std::make_unique<prm_sentry::CommandPolicy>(max_v, max_w, timeout);
+    const auto drive = declare_parameter<std::string>("drive_model", "omni", descriptor);
+    if (drive != "omni" && drive != "differential") {
+      throw std::invalid_argument("drive_model must be omni or differential");
+    }
+    policy_ = std::make_unique<prm_sentry::CommandPolicy>(max_v, max_w, timeout, drive == "omni");
     publisher_ = create_publisher<geometry_msgs::msg::Twist>("/sim/chassis/cmd_vel", 1);
     subscription_ = create_subscription<geometry_msgs::msg::Twist>(
       "command", rclcpp::QoS(1), [this](geometry_msgs::msg::Twist::ConstSharedPtr m) {
         if (!policy_->receive({m->linear.x, m->linear.y, m->linear.z,
             m->angular.x, m->angular.y, m->angular.z}, steady_seconds())) {
           RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
-            "Rejected nonfinite or unsupported axes; differential drive accepts vx and wz only");
+            "Rejected nonfinite or unsupported axes for selected drive_model");
         }
       });
     // Deliberately steady/wall time: watchdog still expires if simulation is paused.
@@ -47,7 +51,7 @@ private:
   {
     const auto c = policy_->sample(steady_seconds());
     geometry_msgs::msg::Twist m;
-    m.linear.x = c[0]; m.angular.z = c[5];
+    m.linear.x = c[0]; m.linear.y = c[1]; m.angular.z = c[5];
     publisher_->publish(m);
   }
   std::unique_ptr<prm_sentry::CommandPolicy> policy_;

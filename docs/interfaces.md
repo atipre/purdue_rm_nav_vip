@@ -1,34 +1,56 @@
-# Interface contract
+# Interface contract — default omni mode
 
-REP 103: SI units, right-handed X forward/Y left/Z up, positive yaw counterclockwise. REP 105: odom is continuous wheel odometry; map is a future global correction frame. Current simulator is a single robot with root ROS namespace. `/sim/` prefixes simulation data/commands; frame IDs deliberately remain `odom`, `base_link`, `lidar_link`, `imu_link`, `world`. `/tf` and `/tf_static` are global. No namespace launch argument or multi-robot support is claimed; a future namespace feature must change both frame IDs and TF topic routing together.
+REP 103: meters, kilograms, seconds, radians; right-handed X forward/Y left/Z up; positive yaw counterclockwise. All commands use base_link axes at the base_link origin. The default odom is command dead reckoning, not wheel feedback. In the navigation launch, map equals the official maze's world coordinates.
 
-| Topic/action | Type | Producer (owner) | Consumers | Frame/reference | Units | Timestamp source | Expected rate |
-|---|---|---|---|---|---|---|---|
-| `/clock` | rosgraph_msgs/msg/Clock | Fortress via bridge (P1) | all ROS nodes | simulation epoch | s/ns | simulator | simulation stepping; inspect live |
-| `/sim/cmd_vel_manual` | geometry_msgs/msg/Twist | CLI/teleop (P3) | gate only if selected | base_link origin/axes | m/s, rad/s | unstamped; steady receipt time | 10 Hz documented |
-| `/sim/cmd_vel_autonomous` | geometry_msgs/msg/Twist | future Nav2 pipeline (P3) | gate only if selected | base_link origin/axes | m/s, rad/s | unstamped Humble output | planned 20 Hz |
-| `/sim/chassis/cmd_vel` | geometry_msgs/msg/Twist | command_gate (P3) | bridge→DiffDrive | same base_link origin/axes | m/s, rad/s | unstamped | 50 Hz wall time |
-| `/sim/odom` | nav_msgs/msg/Odometry | DiffDrive via bridge (P1) | inspection, future Nav2/AMCL (P2/P3) | pose in odom, child base_link | m, quaternion, m/s, rad/s | simulator | 50 Hz sim time |
-| `/sim/ground_truth` | nav_msgs/msg/Odometry | OdometryPublisher via bridge (P1) | inspection; future correction/evaluation (P2/P3) | world→base_link | m, quaternion, velocities | simulator | 50 Hz sim time |
-| `/sim/scan` | sensor_msgs/msg/LaserScan | gpu_lidar via bridge (P1) | inspection; future AMCL/costmap (P2/P3) | lidar_link | m, rad | simulator sensor update | 10 Hz sim time |
-| `/sim/imu` | sensor_msgs/msg/Imu | Imu system via bridge (P1) | inspection; future fusion (P2) | imu_link | m/s², rad/s, quaternion | simulator sensor update | 100 Hz sim time |
-| `/tf` | tf2_msgs/msg/TFMessage | DiffDrive via bridge (P1) | TF consumers | odom→base_link | m/quaternion | simulator | 50 Hz sim time |
-| `/tf_static` | tf2_msgs/msg/TFMessage | robot_state_publisher (P1) | TF consumers | base_link→lidar_link/imu_link | m/quaternion | fixed geometry; transient local | on startup |
-| `/navigate_to_pose` (future) | nav2_msgs/action/NavigateToPose | future bt_navigator (P3) | goal client/evaluation | map goals | m/quaternion | ROS sim clock | action, not stream |
+Single robot: root ROS namespace, /sim data/commands, global /tf and /tf_static, unprefixed frame IDs. Namespace and frame-prefix support are not implemented.
 
-Expected sensor/odometry rates are requested configuration rates, not measured results. `inspect_sim.py` reports observed rates in simulation time. Sensor subscriptions use Best Effort; TF static consumers need Transient Local. Only command traffic is ROS_TO_GZ; all sensor/clock/TF bridges are GZ_TO_ROS, preventing bridge feedback loops. Each ROS Node in the launch has use_sim_time=true; the gate's steady timer is a deliberate exception for watchdog elapsed time, not a separate timestamp epoch.
+| Topic/action | Type | Sole producer | Consumer | Frame / units | Timestamp | Requested rate |
+|---|---|---|---|---|---|---|
+| /clock | rosgraph_msgs/msg/Clock | Fortress bridge | all ROS nodes | simulation epoch, s/ns | simulator | physics stepping |
+| /sim/cmd_vel_manual | geometry_msgs/msg/Twist | manual CLI or smoke script | gate if selected | base_link, m/s and rad/s | unstamped; steady receipt age | documented 10 Hz |
+| /sim/cmd_vel_autonomous | geometry_msgs/msg/Twist | Nav2 controller_server (nonzero) | gate if selected | same | unstamped | 20 Hz sim while following |
+| /sim/chassis/cmd_vel | geometry_msgs/msg/Twist | gate | bridge then omni proxy | same | unstamped | 50 Hz wall |
+| /sim/odom | nav_msgs/msg/Odometry | GuardedOmniDrive bridge | inspection, ground_truth_correction | pose in odom, twist/base child in base_link | simulation time | 50 Hz sim |
+| /sim/ground_truth | nav_msgs/msg/Odometry | upstream OdometryPublisher bridge | correction, Nav2 velocity input in GT mode, evaluation | pose in world, child base_link; SI | simulation time | 50 Hz sim |
+| /sim/scan | sensor_msgs/msg/LaserScan | gpu_lidar bridge | inspection, local/global obstacle layers | debug_scan_link, m/rad | simulation sensor update | 10 Hz sim |
+| /sim/imu | sensor_msgs/msg/Imu | Imu system bridge | inspection | imu_link, m/s² and rad/s | simulation sensor update | 100 Hz sim |
+| /tf | tf2_msgs/msg/TFMessage | proxy bridge for odom/base; correction for map/odom | TF consumers | distinct edges below | simulation time | up to 50 Hz sim per edge |
+| /tf_static | tf2_msgs/msg/TFMessage | robot_state_publisher | TF consumers | fixed structure and mounts | static geometry | transient-local startup |
+| /map | nav_msgs/msg/OccupancyGrid | Nav2 map_server | static layer, RViz | map, 0.05 m cells | ROS sim time on load | transient-local on activation |
+| /plan | nav_msgs/msg/Path | NavFn through planner_server | FollowPath via action, RViz | map, m/quaternions | ROS sim time | replan nominally 1 Hz |
+| /local_costmap/costmap | nav_msgs/msg/OccupancyGrid | local_costmap | RViz/inspection | odom | ROS sim time | 2 Hz publication, 10 Hz update |
+| /global_costmap/costmap | nav_msgs/msg/OccupancyGrid | global_costmap | RViz/inspection | map | ROS sim time | 1 Hz publication, 2 Hz update |
+| /navigate_to_pose | nav2_msgs/action/NavigateToPose | bt_navigator server | tools/nav_goal.py or RViz client | map goals | ROS sim time | action |
+| /navigate_through_poses | nav2_msgs/action/NavigateThroughPoses | bt_navigator server | later waypoint client | map goals | ROS sim time | action; client not supplied |
 
-The laser is a 720-ray horizontal 360° scan, range 0.1–12 m, centered at the profile's lidar_pose. It is a generic planar scanner, not a Livox scan. Sensors are attached physically to base_link with local poses; `ignition_frame_id` explicitly assigns the corresponding URDF sensor frame. The IMU pose includes its mounting rotation. No claim of real sensor noise, rolling scan timing, IMU bias or synchronization suitable for LIO. Ground-truth twist conventions and sensor headers must be inspected at the installed Fortress version before downstream consumers rely on them.
+Requested rates are configuration, not observed performance. Sensor inspection uses Best Effort. Static TF uses Transient Local. Commands bridge ROS_TO_GZ only; clock/data/TF bridge GZ_TO_ROS only. No bridge loops. Every launched ROS node has use_sim_time=true. Gate/backend freshness uses steady elapsed time so pausing simulation does not indefinitely retain input.
 
-Exactly one producer per TF edge:
+## TF ownership
 
-| Edge | Current producer | Future mode restriction |
-|---|---|---|
-| map→odom | absent | ground-truth correction OR AMCL OR mapping, never simultaneously |
-| odom→base_link | DiffDrive TF bridge | retain when global localization added; disable before substituting fused odometry |
-| base_link→lidar_link | robot_state_publisher fixed mount | never duplicate with static_transform_publisher |
-| base_link→imu_link | robot_state_publisher fixed mount | same rule |
+odom -> base_link: GuardedOmniDrive only.
+base_link -> tower_left_link, tower_right_link, tower_link, gimbal_yaw_link, imu_link, debug_scan_link and proxy supports: robot_state_publisher.
+tower_link -> lidar_mount_link: robot_state_publisher, provisional fixed relationship.
+gimbal_yaw_link -> gimbal_pitch_link -> camera_mount_link: robot_state_publisher, fixed neutral relationships.
+map -> odom: ground_truth_correction only in navigation launch; absent in standalone sim. AMCL is not implemented or launched.
 
-World ground truth is bridged as data only; its TF output is not bridged. No world→base_link edge is added to the ROS TF tree, so it cannot give base_link two parents. The full wheel model is SDF-only; the URDF is intentionally a base/sensor TF description and there is no joint-state publisher in this slice.
+World ground truth is bridged as a message only; /sim/ground_truth_tf_unused is not bridged. Thus base_link never receives a second TF parent from world. The SDF model origin and physical base_link coincide, with the spawn height applied to the model. odom starts at the commanded planar origin with Z=0; world ground truth includes physical base height and settling.
 
-Future hardware integration must agree with the controls team on velocity reference axes AND reference point. If moving a twist from point A to point B, `v_B = v_A + omega × r_AB` in the same axes, then rotate axes as needed; rotation alone cannot account for a displaced origin. Do not assume the existing UART field named yaw_rad is a yaw-rate contract. Confirm sign, units, freshness, acknowledgements and feedback timestamps before any live adapter is implemented. Simulation topics never connect to UART by default.
+The default URDF mirrors rigid box geometry and fixed mount/support frames. Decorative wheel rows are Gazebo-only visuals. There are no moving gimbal or wheel joint-state producers in this slice.
+
+## Drive and freshness semantics
+
+Supported default axes: linear.x, linear.y, angular.z. Total XY speed is clamped radially without changing direction. Z/roll/pitch commands above 1e-6 and all nonfinite components are rejected and clear preceding motion. Freshness is receipt age, not originating-command age because Humble Twist is unstamped. A delayed hardware/network command interface would need an explicit stamped contract.
+
+The gate selects exactly one input subscription; this is ownership selection, not DDS access control. Direct commands can still be published to the backend, so the backend independently validates/clamps/expires them. start_gate:=false is reserved for check_backend_timeout.py in an isolated fresh world.
+
+Navigation command ownership is autonomous only. Wait recovery publishes no moving commands. Nav2 lifecycle deactivation/cancellation can send zero through the controller/behavior interfaces; these belong to the same autonomous owner, not manual/autonomous arbitration. Do not launch a second command gate or another simulator. In GT mode Person 3 owns map-to-odom correction and Nav2; Person 1 owns clock, odom, world truth and sensors; Person 2 owns fixed-frame contract review and later estimated localization. Each dynamic TF edge still has exactly one producer.
+
+Default timing: gate expires at 0.3 wall seconds; backend expires at 0.5 wall seconds if bridge/gate traffic disappears. The backend applies finite braking force; physical stopping time must be measured. Shutdown final-zero delivery is best effort, and coupled launch shutdown also stops Gazebo.
+
+The legacy differential profile uses DiffDrive wheel odom/TF and lidar_link for its planar sensor. It rejects Y commands and has no independent backend watchdog. Do not compare its feedback semantics to omni command dead reckoning as if they were the same measurement.
+
+## Hardware boundary
+
+No UART node, firmware changes or custom ROS messages. Before real integration confirm the controls team's existing command and feedback contract, including whether yaw means rate or angle and whether forward follows chassis, gimbal or field.
+
+For displaced reference points in identical axes, v_B = v_A + omega cross r_AB; then rotate axes if needed. A frame rotation alone does not handle origin displacement. Camera optical frames/intrinsics and moving gimbal feedback will be added only when their real convention is known.

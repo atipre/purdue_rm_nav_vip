@@ -6,7 +6,7 @@
         <ixx>${ixx}</ixx><iyy>${iyy}</iyy><izz>${izz}</izz>
       </inertia></inertial>
       <collision name="body"><geometry><box><size>${length} ${width} ${height}</size></box></geometry></collision>
-      <visual name="body"><geometry><box><size>${length} ${width} ${height}</size></box></geometry>
+      <visual name="body_visual"><geometry><box><size>${length} ${width} ${height}</size></box></geometry>
         <material><ambient>0.72 0.60 0.28 1</ambient><diffuse>0.72 0.60 0.28 1</diffuse></material>
       </visual>
       <sensor name="laser" type="gpu_lidar">

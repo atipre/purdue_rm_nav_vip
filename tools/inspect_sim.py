@@ -20,6 +20,7 @@ def seconds(stamp):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--duration', type=float, default=10)
+    parser.add_argument('--scan-frame', default='debug_scan_link', help='Use lidar_link for the legacy differential profile')
     args = parser.parse_args()
     if not math.isfinite(args.duration) or args.duration < 2:
         parser.error('duration must be finite and at least 2 seconds')
@@ -34,7 +35,7 @@ def main():
             errors.append(f'{name}: timestamp reversed; restart checker after world reset')
         samples[name].append(stamp)
         if name == 'scan':
-            if msg.header.frame_id != 'lidar_link':
+            if msg.header.frame_id != args.scan_frame:
                 errors.append(f'scan frame: {msg.header.frame_id!r}')
             if not any(math.isfinite(x) and msg.range_min <= x <= msg.range_max for x in msg.ranges):
                 errors.append('scan: no finite obstacle returns in enclosed training world')

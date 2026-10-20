@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Send one simulated Nav2 goal and record action outcome + independent pose error.
+
+No command publishers are created. Cancellation goes through NavigateToPose.
+"""
+import argparse
+import datetime
+import json
+import math
+from pathlib import Path
+import signal
+import time
+
+import rclpy
+from rclpy.action import ActionClient
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.signals import SignalHandlerOptions
+from action_msgs.msg import GoalStatus
+from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import Odometry
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--x', required=True, type=float)
+    parser.add_argument('--y', required=True, type=float)
+    parser.add_argument('--yaw', default=0., type=float)
+    parser.add_argument('--timeout', default=120., type=float, help='Wall-clock deadline')
+    parser.add_argument('--cancel-after', type=float, help='Deliberately cancel after this many wall seconds')
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    if not all(math.isfinite(x) for x in (args.x, args.y, args.yaw, args.timeout)) or args.timeout <= 0:
+        parser.error('Goal and timeout must be finite; timeout must be positive')
+    if args.cancel_after is not None and (not math.isfinite(args.cancel_after) or args.cancel_after <= 0):
+        parser.error('cancel-after must be finite and positive')
+    stopped = [False]
+    signal.signal(signal.SIGINT, lambda *_: stopped.__setitem__(0, True))
+    signal.signal(signal.SIGTERM, lambda *_: stopped.__setitem__(0, True))
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    node = Node('sim_navigation_goal', parameter_overrides=[Parameter('use_sim_time', value=True)])
+    client = ActionClient(node, NavigateToPose, '/navigate_to_pose')
+    latest = {}
+    node.create_subscription(Odometry, '/sim/ground_truth', lambda msg: latest.update(gt=(msg, time.monotonic())), qos_profile_sensor_data)
+    record = {'goal': {'x': args.x, 'y': args.y, 'yaw': args.yaw}, 'localization': 'ground_truth',
+              'success': False, 'status': 'not_sent', 'collisions': None,
+              'collision_method': 'not measured in this goal runner', 'attempted': 0}
+    handle = None
+
+    def await_future(future, seconds):
+        deadline = time.monotonic()+seconds
+        while not future.done() and time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=.05)
+        if not future.done():
+            raise RuntimeError('Action operation timed out')
+        return future.result()
+
+    try:
+        ready_deadline = time.monotonic()+30
+        while not stopped[0] and time.monotonic() < ready_deadline:
+            rclpy.spin_once(node, timeout_sec=.1)
+            if client.server_is_ready() and 'gt' in latest and node.get_clock().now().nanoseconds > 0:
+                break
+        if stopped[0] or not client.server_is_ready() or 'gt' not in latest:
+            raise RuntimeError('Nav2 action or simulator ground truth not ready within 30 seconds')
+        if time.monotonic()-latest['gt'][1] > 1:
+            raise RuntimeError('Ground truth is stale')
+        goal = NavigateToPose.Goal()
+        goal.pose.header.frame_id = 'map'; goal.pose.header.stamp = node.get_clock().now().to_msg()
+        goal.pose.pose.position.x = args.x; goal.pose.pose.position.y = args.y
+        goal.pose.pose.orientation.z = math.sin(args.yaw/2); goal.pose.pose.orientation.w = math.cos(args.yaw/2)
+        handle = await_future(client.send_goal_async(goal), 10)
+        record['attempted'] = 1
+        if not handle.accepted:
+            record['status'] = 'rejected'; raise RuntimeError('Goal rejected; check lifecycle state and map')
+        started = time.monotonic(); sim_start = node.get_clock().now().nanoseconds
+        result_future = handle.get_result_async()
+        cancellation = None
+        while not result_future.done():
+            rclpy.spin_once(node, timeout_sec=.05)
+            elapsed = time.monotonic()-started
+            reason = 'interrupted' if stopped[0] else 'timeout' if elapsed > args.timeout else \
+                'requested' if args.cancel_after is not None and elapsed > args.cancel_after else None
+            if reason and cancellation is None:
+                cancellation = reason
+                await_future(handle.cancel_goal_async(), 5)
+                cancel_deadline = time.monotonic()+10
+            if cancellation and time.monotonic() > cancel_deadline:
+                raise RuntimeError('Cancellation did not finish within 10 seconds; inspect Nav2 and stop the simulation')
+        result = result_future.result()
+        record.update(status=int(result.status), success=result.status == GoalStatus.STATUS_SUCCEEDED,
+                      wall_seconds=time.monotonic()-started,
+                      simulation_seconds=(node.get_clock().now().nanoseconds-sim_start)*1e-9,
+                      cancellation=cancellation)
+        # Allow a final physical-pose sample to arrive after the action result.
+        settle = time.monotonic()+.3
+        while time.monotonic() < settle:
+            rclpy.spin_once(node, timeout_sec=.05)
+        if time.monotonic()-latest['gt'][1] > 1:
+            raise RuntimeError('Final ground truth stale; error metrics unavailable')
+        physical = latest['gt'][0].pose.pose
+        if latest['gt'][0].header.frame_id != 'world':
+            raise RuntimeError('Expected world-aligned map ground truth')
+        q = physical.orientation
+        heading = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        record.update(final_xy_error_m=math.hypot(physical.position.x-args.x, physical.position.y-args.y),
+                      final_yaw_error_rad=abs(math.atan2(math.sin(heading-args.yaw), math.cos(heading-args.yaw))))
+        return 0 if record['success'] or (args.cancel_after is not None and result.status == GoalStatus.STATUS_CANCELED) else 1
+    except Exception as error:
+        record['error'] = str(error)
+        if handle is not None and handle.accepted:
+            try:
+                await_future(handle.cancel_goal_async(), 3)
+            except Exception:
+                record['cancel_confirmation'] = 'unavailable; inspect/stop simulation'
+        return 1
+    finally:
+        output = args.output or Path('results')/('goal_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(record, indent=2)+'\n')
+        print(json.dumps(record, indent=2)); print('Saved:', output)
+        node.destroy_node(); rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -14,33 +14,33 @@ from prm_sentry_description.model import load_profile, render_model  # noqa: E40
 
 def main():
     desc = ROOT / 'src/prm_sentry_description'
-    profile = load_profile(desc / 'config/provisional_diff_drive.yaml')
-    sdf, urdf = render_model(profile, desc / 'models/provisional.sdf.in')
-    model = ET.fromstring(sdf).find('model')
-    ET.fromstring(urdf)
-    world = ET.parse(ROOT / 'src/prm_sentry_sim/worlds/training.sdf')
-    assert world.getroot().find('world').attrib['name'] == 'training'
-    assert not world.findall('.//uri'), 'Baseline must not download assets'
-    assert not model.findall('.//uri')
+    for filename, name in [('training.sdf', 'training'), ('turtlebot4_maze.sdf', 'maze')]:
+        world = ET.parse(ROOT / 'src/prm_sentry_sim/worlds' / filename)
+        assert world.getroot().find('world').attrib['name'] == name
+        assert not world.findall('.//uri'), 'Baseline must not download assets'
     bridge = yaml.safe_load((ROOT / 'src/prm_sentry_sim/config/bridge.yaml').read_text())
     assert len({x['ros_topic_name'] for x in bridge}) == len(bridge), 'Duplicate ROS bridge endpoints'
     by_gz = {x['gz_topic_name']: x for x in bridge}
-    for sensor in model.findall('.//sensor'):
-        entry = by_gz[sensor.findtext('topic')]
-        assert entry['direction'] == 'GZ_TO_ROS'
-        frame = sensor.findtext('ignition_frame_id')
-        assert ET.fromstring(urdf).find(f"link[@name='{frame}']") is not None
-    drive = model.find("plugin[@name='ignition::gazebo::systems::DiffDrive']")
-    assert by_gz[drive.findtext('topic')]['direction'] == 'ROS_TO_GZ'
-    for field in ('odom_topic', 'tf_topic'):
-        assert by_gz[drive.findtext(field)]['direction'] == 'GZ_TO_ROS'
+    for profile_path in sorted((desc / 'config').glob('*.yaml')):
+        profile = load_profile(profile_path)
+        sdf, urdf = render_model(profile, desc / 'models/provisional.sdf.in')
+        model = ET.fromstring(sdf).find('model')
+        assert not model.findall('.//uri')
+        for sensor in model.findall('.//sensor'):
+            entry = by_gz[sensor.findtext('topic')]
+            assert entry['direction'] == 'GZ_TO_ROS'
+            frame = sensor.findtext('ignition_frame_id')
+            assert ET.fromstring(urdf).find(f"link[@name='{frame}']") is not None
+        drives = [x for x in model.findall('plugin') if x.findtext('topic') == '/sim/chassis/cmd_vel']
+        assert len(drives) == 1
+        assert by_gz[drives[0].findtext('topic')]['direction'] == 'ROS_TO_GZ'
     names = []
     for manifest in (ROOT / 'src').glob('*/package.xml'):
         names.append(ET.parse(manifest).findtext('name'))
     assert len(names) == len(set(names)), 'Duplicate colcon packages'
-    for path in (ROOT / 'src').rglob('*.py'):
+    for path in list((ROOT / 'src').rglob('*.py'))+list((ROOT/'tools').glob('*.py')):
         ast.parse(path.read_text(), filename=str(path))
-    print('PASS: model expansion, local resources, sensor frames, bridge directions, unique packages, Python syntax')
+    print('PASS: both profiles expand; local resources, sensor frames, bridge directions, unique packages, Python syntax')
     print('NOT CHECKED: SDF schema/plugin loading, physics, rendering, ROS messages, TF or navigation')
 
 

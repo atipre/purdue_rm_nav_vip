@@ -21,6 +21,8 @@ from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
 from rcl_interfaces.srv import GetParameters
+from ros_gz_interfaces.msg import ParamVec
+from prm_sentry_sim.collision_status import parse_status, require_fresh, CollisionWindow
 
 
 def localization_from_velocity_topic(topic):
@@ -40,6 +42,8 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--localization', default='auto', choices=['auto', 'ground_truth', 'amcl'],
                         help='Check expected mode; auto identifies the supported launch from its velocity input')
+    parser.add_argument('--require-collision-monitor', action='store_true',
+                        help='Refuse motion unless fresh contact measurement is ready; lost coverage invalidates metrics')
     args = parser.parse_args()
     if not all(math.isfinite(x) for x in (args.x, args.y, args.yaw, args.timeout)) or args.timeout <= 0:
         parser.error('Goal and timeout must be finite; timeout must be positive')
@@ -52,10 +56,25 @@ def main():
     node = Node('sim_navigation_goal', parameter_overrides=[Parameter('use_sim_time', value=True)])
     client = ActionClient(node, NavigateToPose, '/navigate_to_pose')
     latest = {}
+    collision_window = [None]
+
+    def collision_callback(message):
+        try:
+            status = parse_status(message)
+            latest['collision'] = (status, time.monotonic())
+            if collision_window[0] is not None:
+                collision_window[0].update(status)
+        except ValueError as error:
+            latest['collision_error'] = str(error)
+            if collision_window[0] is not None:
+                collision_window[0].error = str(error)
+
+    node.create_subscription(ParamVec, '/sim/collision/status', collision_callback, qos_profile_sensor_data)
     node.create_subscription(Odometry, '/sim/ground_truth', lambda msg: latest.update(gt=(msg, time.monotonic())), qos_profile_sensor_data)
     record = {'goal': {'x': args.x, 'y': args.y, 'yaw': args.yaw}, 'localization': 'unverified',
               'success': False, 'status': 'not_sent', 'collisions': None,
-              'collision_method': 'not measured in this goal runner', 'attempted': 0}
+              'collision_method': 'unavailable: no verified contact measurement window',
+              'collision_measurement_ready': False, 'collision_free': None, 'attempted': 0}
     handle = None
 
     def await_future(future, seconds):
@@ -87,6 +106,16 @@ def main():
         if args.localization != 'auto' and args.localization != mode:
             raise RuntimeError(f'Expected {args.localization}, but supported launch velocity input indicates {mode}')
         record.update(localization=mode, navigation_velocity_topic=topic)
+        try:
+            if 'collision' not in latest:
+                raise ValueError('Collision status unavailable; rebuild and restart the simulation')
+            status, received = latest['collision']
+            require_fresh(status, received, time.monotonic(), node.get_clock().now().nanoseconds)
+            collision_window[0] = CollisionWindow(status)
+        except ValueError as error:
+            record['collision_measurement_error'] = str(error)
+            if args.require_collision_monitor:
+                raise RuntimeError(str(error)) from error
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = 'map'; goal.pose.header.stamp = node.get_clock().now().to_msg()
         goal.pose.pose.position.x = args.x; goal.pose.pose.position.y = args.y
@@ -145,6 +174,13 @@ def main():
                 record['cancel_confirmation'] = 'unavailable; inspect/stop simulation'
         return 1
     finally:
+        if collision_window[0] is not None:
+            try:
+                status, received = latest['collision']
+                require_fresh(status, received, time.monotonic(), node.get_clock().now().nanoseconds)
+            except (ValueError, KeyError) as error:
+                collision_window[0].error = str(error)
+            record.update(collision_window[0].result())
         output = args.output or Path('results')/('goal_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(record, indent=2)+'\n')

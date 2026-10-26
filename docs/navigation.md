@@ -32,7 +32,7 @@ python3 tools/nav_goal.py --x 2 --y 0 --yaw 0
 
 Origin is (0,0,0 yaw) in both world XY and the matching map. Inspect the map overlay, scan wall returns, footprint and physical ground truth before goals. map-to-base_link should agree with world/base_link ground truth, including settled Z; map-to-odom is generally NOT identity because command odometry differs from physical motion. Do not click RViz's initial-pose tool: there is no AMCL here. Use Nav2 Goal, not a second velocity publisher.
 
-headless:=true rviz:=false is the remote/server variant, still requiring EGL for scans. It is not a workaround for denied sockets or unsupported rendering. This page describes localization:=ground_truth. The new mutually exclusive localization:=amcl workflow, including explicit initial-pose seeding, is in amcl.md; live AMCL acceptance remains pending.
+headless:=true rviz:=false is the remote/server variant, still requiring EGL for scans. It is not a workaround for denied sockets or unsupported rendering. This page describes localization:=ground_truth. The mutually exclusive localization:=amcl workflow is in amcl.md; one host three-goal AMCL run is recorded, not broad acceptance validation.
 
 ## Repeatable trials
 
@@ -50,7 +50,7 @@ All invocations use python3 tools/nav_goal.py followed by the arguments above. D
 
 The JSON file in results/ records attempted goals, action outcome, wall/simulation durations and final XY/yaw error from a fresh physical world pose, independently of command-integrated odom. For a dataset, success rate is successful actions divided by attempted goals (exclude startup failures with attempted=0, retain them as failures of setup). Use fixed profiles, map revision, seeds if introduced, and the same trials for controller comparisons. These goals are debugging cases, not an agreed acceptance dataset.
 
-Collision measurement is NOT implemented: collisions is null, not zero. Initially record observer-noted contact/tipping with synchronized simulator video and label it manual evidence. Next add a validated contact-sensor method that excludes floor/support self-contact, then report collision counts. Path tracking error also needs synchronized ground-truth-to-path distance recording. Ground truth is independent of dead reckoning but is used by this localization mode: these results cannot quantify sensor localization accuracy.
+Native physics contact measurement is implemented but still needs the host positive-control test in collisions.md. New goal runs record episode deltas and collision_free only with verified telemetry; --require-collision-monitor refuses an unmeasured start. Historical collisions=null stays unknown, not zero. Continue observer-noted contact/tipping evidence separately. Path tracking error still needs synchronized truth-to-path distance recording. Ground truth is independent of dead reckoning but guides this mode: its results cannot quantify sensor localization accuracy.
 
 ## Troubleshooting and limits
 

@@ -25,6 +25,14 @@ Fortress 6 has no ISystemReset interface; the implementation detects backward si
 
 The source checks justify a small custom runtime system for the proxy/watchdog. Physics, contact resolution, sensor generation, ROS message conversions, model spawning and ground-truth publication remain upstream components. No Nav2 algorithm is reimplemented.
 
+## Contact measurement source assessment — October 26, 2026
+
+Inspected the same Fortress 6.18.0 source revision b90cd2c41a193102d6951857c2d83e13f59bb64b: src/systems/contact/Contact.cc, ContactPrivate::CreateSensors/UpdateSensors and ContactSensor::Publish; src/systems/physics/Physics.cc, PhysicsPrivate::UpdateCollisions. The standard contact system requests ContactSensorData per monitored collision, but its transport publisher emits only nonempty contact lists. Physics fills requested components every update, clears empty data, and supplies collision entity IDs (names are optional) plus positions. See https://github.com/gazebosim/gz-sim/blob/b90cd2c41a193102d6951857c2d83e13f59bb64b/src/systems/physics/Physics.cc and the neighboring contact/Contact.cc.
+
+The original Purdue model-level monitor uses that public component API, retains upstream contact resolution, samples each physics step and adds cumulative episodes, explicit backend/coverage health and native files. Stock nonempty-only transport cannot by itself distinguish no collision from a missing sensor/backend or provide an empty heartbeat. This justifies the small C++ evaluation system; no contact solver or upstream implementation is copied. Exact hierarchy lookup and contact-feedback requests are tested with a real EntityComponentManager without starting Gazebo.
+
+Installed ROS–Gazebo bridge 0.244.26 headers and matching official source ros_gz_bridge/src/convert/ros_gz_interfaces.cpp were inspected: convert_gz_to_ros(Param, ParamVec) preserves header and flat typed names. The monitor reuses ignition.msgs.Param -> ros_gz_interfaces/msg/ParamVec unchanged, not a custom ROS message. Source: https://github.com/gazebosim/ros_gz/blob/0.244.26/ros_gz_bridge/src/convert/ros_gz_interfaces.cpp. New counter, registry helper, plugin, parser, diagnostics and tests are original Apache-2.0 project code. No source dependency or maze asset is added.
+
 ## Licenses
 
 Project source: Apache-2.0; standard license text retained as LICENSE.

@@ -14,6 +14,7 @@ from launch.events import Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from prm_sentry_description.model import load_profile, render_model
+from prm_sentry_sim.contact_configuration import instrument_contacts
 
 
 def setup(context):
@@ -37,6 +38,11 @@ def setup(context):
     if planar not in ('true', 'false'):
         raise ValueError('planar_odometry must be true or false')
     sdf, urdf = render_model(p, desc / 'models/provisional.sdf.in', planar_odometry=planar == 'true')
+    record = LaunchConfiguration('record_collisions').perform(context).lower()
+    if record not in ('true', 'false'):
+        raise ValueError('record_collisions must be true or false')
+    sdf = instrument_contacts(sdf, world_path, p['profile'],
+                              LaunchConfiguration('results_dir').perform(context) if record == 'true' else None)
     headless = LaunchConfiguration('headless').perform(context).lower()
     if headless not in ('true', 'false'):
         raise ValueError('headless must be true or false')
@@ -102,6 +108,9 @@ def generate_launch_description():
         DeclareLaunchArgument('yaw', default_value='0.0'),
         DeclareLaunchArgument('planar_odometry', default_value='false', choices=['true', 'false'],
                               description='Omni only: odom->base_footprint with nominal fixed base_link height'),
+        DeclareLaunchArgument('record_collisions', default_value='true', choices=['true', 'false'],
+                              description='Write native contact CSV/summary; status monitoring remains enabled when false'),
+        DeclareLaunchArgument('results_dir', default_value=str(Path.cwd()/'results')),
         DeclareLaunchArgument('profile', default_value=str(desc / 'config/provisional_omni.yaml'),
                               description='Omni is default; legacy provisional_diff_drive.yaml remains a diagnostic profile'),
         DeclareLaunchArgument('command_source', default_value='manual', choices=['manual', 'autonomous']),

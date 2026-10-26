@@ -26,7 +26,7 @@ Ubuntu 22.04.5 x86_64; Humble rclcpp 16.0.21; Fortress Gazebo 6.18.0; SDFormat 1
 | Host open/detour goals, after correction | USER-PROVIDED PASS, status 4 for both | One trial each, not a reliability estimate |
 | Host cancellation / occupied-goal rejection | Expected status 5 / 6 | User observed stop after cancellation; collision counts still unmeasured |
 | AMCL sensor-localization mode | INITIAL HOST SMOKE RUN PASS | Three goals succeeded in one host run; saved CSV/JSON inspected locally; agent live execution remains blocked |
-| Quantitative collision measurement | NOT IMPLEMENTED | Do not infer collision counts from successful goals or observation |
+| Quantitative collision measurement | IMPLEMENTED; HOST POSITIVE CONTROL PENDING | Physics-step contact monitor, native files and goal windows; do not infer validated counts from older successful goals |
 
 The new schema tests exposed non-unique visual/collision names in the original robot and training world. Those names were corrected, then both generated profiles and the world passed SDFormat validation.
 
@@ -110,6 +110,14 @@ The recording supports a first sensor-localized software integration result with
 Both motion scripts have finite waits and proposed diagnostic bounds: directional displacement >0.05 m, limited cross-track drift, yaw response >0.15 rad, residual movement <0.02 m during a final 0.5 s stopping window. These are provisional test sensitivities, not agreed robot performance requirements. On a slow renderer, record real-time factor; do not silently loosen checks to manufacture a pass. Start each motion test from a fresh world at origin with no competing publishers.
 
 The proxy's /sim/odom is guarded-command integration and will differ from physical truth under force limits/contact. Do not use agreement between commands and that odom as evidence of actual movement. Collision-induced displacement and elevated structure clearance need independent physical checks.
+
+## Collision instrumentation — October 26, 2026
+
+All four packages built after adding the contact monitor. The latest automated report contains 93 tests, zero errors/failures/skips, including collision classification/debounce, real Gazebo entity ancestry and feedback requests, installed Param-to-ParamVec conversion, schema/freshness/reset/window checks, both profile/world instrumentation variants and launch assembly. Instrumented SDFs pass installed SDFormat validation. Installed plugin inspection finds CollisionMonitor with Configure, PreUpdate and PostUpdate interfaces. Both installed launch argument lists and both diagnostic/goal CLI help commands pass. Asset/dependency/diff checks pass. These do not establish live contact detection.
+
+A bounded training/manual/headless launch attempt failed before usable physics: getifaddrs/socket operations were denied, Gazebo and bridge exited 255, and create exited -11 during failed-start teardown. Gate and state publisher exited cleanly. The launcher returning zero is not a simulation pass. Local ignored log: log/collision_runtime_attempt.txt. No intentional obstacle-contact PASS, native live collision counts or normal active-stack teardown is claimed. Run docs/collisions.md on the unrestricted Ubuntu host before interpreting zero as validated collision-free operation. Old goal/localization files remain unchanged with collisions=null.
+
+The official maze and supplied robot photo retain their previously recorded SHA256 digests; no physical geometry, image or reference checkout was changed. New source/configuration/docs only are intended for version control; native recordings remain under ignored results/.
 
 ## Remaining acceptance evidence
 

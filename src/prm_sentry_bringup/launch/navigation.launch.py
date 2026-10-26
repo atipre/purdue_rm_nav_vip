@@ -86,6 +86,8 @@ def setup(context):
         launch_arguments={'world': 'maze', 'headless': LaunchConfiguration('headless'),
                           'profile': profile_path, 'command_source': 'autonomous', 'start_gate': 'true',
                           'planar_odometry': 'true' if mode == 'amcl' else 'false',
+                          'record_collisions': LaunchConfiguration('record_collisions'),
+                          'results_dir': LaunchConfiguration('results_dir'),
                           'x': '0.0', 'y': '0.0', 'yaw': '0.0'}.items())
 
     def cleanup(_event, _context):
@@ -110,6 +112,7 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('localization', default_value='ground_truth', choices=['ground_truth', 'amcl']),
         DeclareLaunchArgument('record_localization', default_value='true', choices=['true', 'false']),
+        DeclareLaunchArgument('record_collisions', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('results_dir', default_value=str(Path.cwd()/'results')),
         DeclareLaunchArgument('profile', default_value=str(desc/'config/provisional_omni.yaml')),
         OpaqueFunction(function=setup),

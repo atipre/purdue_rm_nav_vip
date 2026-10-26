@@ -10,6 +10,8 @@ See [hardware evidence](docs/hardware_assumptions.md), [architecture](docs/archi
 
 The existing Purdue firmware/ROS command semantics are audited in [hardware contract](docs/purdue_hardware_contract.md). A hardware adapter is intentionally not implemented until controls confirms the deployed yaw/frame policy.
 
+New collision instrumentation samples native physics contacts every step, excludes only normal support-ground and self-contact, and writes separate CSV/JSON evidence. Status is bridged on /sim/collision/status; missing/unverified measurement stays unknown. This feature still needs its intentional-contact host test; see [collision workflow](docs/collisions.md). Historical collision counts remain null.
+
 ## Setup and build
 
 Use native Ubuntu 22.04, ROS 2 Humble and Ignition Fortress (Gazebo 6). From this repository, not its parent directory:
@@ -52,7 +54,7 @@ python3 tools/inspect_sim.py --duration 10
 python3 tools/nav_goal.py --x 2 --y 0 --yaw 0
 ```
 
-Wait for bt_navigator to report active before sending a goal. RViz's Nav2 Goal tool is also available. The goal runner saves action status, wall/simulation duration and final physical pose error under ignored results/. Collision counts are not measured yet. No second manual publisher should be active; the launch selects autonomous command ownership.
+Wait for bt_navigator to report active before sending a goal. RViz's Nav2 Goal tool is also available. The goal runner saves action status, wall/simulation duration and final physical pose error under ignored results/. New runs also capture contact-episode deltas when verified monitoring is available; use --require-collision-monitor to refuse an unmeasured start. Contact instrumentation still needs host validation. No second manual publisher should be active; the launch selects autonomous command ownership.
 
 For a manual-only look at the maze, instead launch:
 

@@ -33,3 +33,8 @@
   ros_type_name: sensor_msgs/msg/Imu
   gz_type_name: ignition.msgs.IMU
   direction: GZ_TO_ROS
+- ros_topic_name: /sim/collision/status
+  gz_topic_name: /sim/collision/status
+  ros_type_name: ros_gz_interfaces/msg/ParamVec
+  gz_type_name: ignition.msgs.Param
+  direction: GZ_TO_ROS

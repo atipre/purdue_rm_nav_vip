@@ -33,13 +33,17 @@ The ROS gate expires in 0.3 wall seconds and publishes at 50 Hz wall time. Its S
 
 Omni /sim/odom integrates the guarded command twist using exact constant-twist SE(2) integration and simulation dt. It starts at zero; pose is in odom and twist in base_link. It intentionally differs from actual physics under acceleration, braking and contact. It is neither measured wheel odometry nor a sensor-based estimate. /sim/ground_truth is independently produced from simulator world pose at the model origin, which coincides with base_link. Ground-truth TF is not bridged. Legacy differential mode instead uses built-in DiffDrive's wheel odometry.
 
+## Collision evaluation
+
+Contact evaluation is an independent physics branch: CollisionMonitor requests per-shape ContactSensorData, counts robot-wide episodes in PostUpdate at physics rate, and writes native CSV/JSON plus a one-way status bridge. It does not feed Nav2 or change contacts/forces. Only exact wheel/support-ground and self pairs are excluded; chassis-floor is counted. A heartbeat proves complete coverage and observed normal floor feedback before zero can be measured. Goal tools consume cumulative counters, so intermediate ROS status loss cannot erase brief contacts. Full definitions, freshness/reset rules and required host positive control are in collisions.md. No new world collision geometry or contact-sensor mounts are introduced.
+
 ## Sensors and transforms
 
 The low scanner uses debug_scan_link, 720 horizontal rays, 0.1–12 m, 10 Hz. The generic IMU uses imu_link at 100 Hz. The tower's lidar_mount_link and launcher's camera_mount_link have no sensor plugins; no exact Livox model, camera intrinsics, acquisition pattern, per-point timing or IMU hardware placement is claimed. Fixed mounts are generated consistently into SDF and URDF. Self-returns and scanner field of view need runtime inspection before perception reuse.
 
 Only the drive produces odom-to-base_link. robot_state_publisher owns the fixed structural/mount edges. Standalone sim has no map-to-odom publisher; navigation explicitly adds the correction below. All ROS nodes use_sim_time=true; steady time is used only for freshness and publication scheduling, not data timestamp generation. Namespace is single-robot root, data under /sim, global /tf and /tf_static, unprefixed frame IDs. No multi-robot support is implied.
 
-## Ground-truth Nav2 baseline (implemented, host goal test pending)
+## Ground-truth Nav2 baseline (initial host smoke trials recorded)
 
 prm_sentry_bringup launches upstream map_server, NavFn, controller_server with DWB, behavior_server with Wait only, bt_navigator, a lifecycle manager and optional RViz. DWB samples X/Y/yaw; no PolarBear pursuit controller is copied. Baseline tuning precedes comparisons with alternative algorithms. The speed ceiling is 0.3 m/s total XY and 0.8 rad/s yaw, further bounded by the profile. Acceleration per XY axis is bounded so diagonal acceleration stays within the proxy limit. These are provisional software settings, not hardware constraints.
 

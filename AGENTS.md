@@ -14,4 +14,6 @@ Nav2 ground_truth mode is debugging only; never call it sensor-localization vali
 AMCL mode must never launch ground_truth_correction or use /sim/ground_truth as navigation velocity input.
 AMCL alone owns map->odom; proxy owns odom->base_footprint; RSP owns base_footprint->base_link.
 Ground truth may enter only the evaluation/goal tools in AMCL mode, never initialization or localization feedback.
+Collision metrics are evaluation only. Exclude only exact configured support-ground/self pairs, never blanket-ignore body-floor contact.
+Missing contact backend proof, coverage, freshness or a stable run/epoch means unknown, not zero collisions.
 Do not invent achieved milestone dates, simulation evidence, hardware values or protocols.

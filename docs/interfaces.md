@@ -62,6 +62,14 @@ Default timing: gate expires at 0.3 wall seconds; backend expires at 0.5 wall se
 
 The legacy differential profile uses DiffDrive wheel odom/TF and lidar_link for its planar sensor. It rejects Y commands and has no independent backend watchdog. Do not compare its feedback semantics to omni command dead reckoning as if they were the same measurement.
 
+## Collision evaluation (both localization modes and standalone simulation)
+
+| Topic | Type | Producer / consumers | Frame / units | Stamp / rate |
+|---|---|---|---|---|
+| /sim/collision/status | ros_gz_interfaces/msg/ParamVec | Person 1 CollisionMonitor via one-way bridge / Person 3 goal and diagnostic tools | Aggregate, no TF frame; episode/step counts, booleans, seconds, scoped entity paths | Physics simulation time; 20 Hz plus episode onsets |
+
+The monitor reads every robot collision's Fortress physics feedback at each unpaused physics step. It owns no TF or motion command. Ground support identities are exact configuration; body-floor contact is counted. Healthy zero requires full coverage plus observed normal floor contact; loss/invalidity is unknown. Native CSV/summary writing defaults on; results_dir is shared with navigation's localization recorder. The goal runner records a cumulative-counter window separately from action success; a pre-existing active contact is not collision-free even with zero new episodes. See collisions.md for schema, 0.1 s episode separation, resets, positive-control test and remaining live-validation requirement.
+
 ## Hardware boundary
 
 No UART node, firmware changes or custom ROS messages. Before real integration confirm the controls team's existing command and feedback contract, including whether yaw means rate or angle and whether forward follows chassis, gimbal or field.

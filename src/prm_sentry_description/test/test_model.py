@@ -85,15 +85,41 @@ def test_omni_invalid_configuration(tmp_path, change):
         load_profile(path)
 
 
-@pytest.mark.parametrize('name', ['provisional_diff_drive', 'provisional_omni'])
-def test_fortress_sdf_schema(tmp_path, name):
+@pytest.mark.parametrize('name,planar', [('provisional_diff_drive', False), ('provisional_omni', False), ('provisional_omni', True)])
+def test_fortress_sdf_schema(tmp_path, name, planar):
     import shutil
     import subprocess
     if not shutil.which('ign'):
         pytest.skip('Ignition CLI unavailable; schema check requires Fortress')
     p = load_profile(ROOT / f'config/{name}.yaml')
-    sdf, _ = render_model(p, ROOT / 'models/provisional.sdf.in')
+    sdf, _ = render_model(p, ROOT / 'models/provisional.sdf.in', planar_odometry=planar)
     path = tmp_path / 'robot.sdf'
     path.write_text(sdf)
     result = subprocess.run(['ign', 'sdf', '-k', str(path)], text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stdout+result.stderr
+
+
+def test_planar_navigation_frame_has_one_parent_and_no_physical_mass_change():
+    p = load_profile(ROOT/'config/provisional_omni.yaml')
+    default_sdf, default_urdf = render_model(p)
+    planar_sdf, planar_urdf = render_model(p, planar_odometry=True)
+    default = ET.fromstring(default_sdf).find('model')
+    planar = ET.fromstring(planar_sdf).find('model')
+    assert [ET.tostring(link) for link in default.findall('link')] == [ET.tostring(link) for link in planar.findall('link')]
+    drive = planar.find("plugin[@name='prm_sentry_sim::GuardedOmniDrive']")
+    assert drive.findtext('odom_child_frame') == 'base_footprint'
+    assert ET.fromstring(default_urdf).find("link[@name='base_footprint']") is None
+    robot = ET.fromstring(planar_urdf)
+    parents = {joint.find('child').get('link'): joint.find('parent').get('link') for joint in robot.findall('joint')}
+    assert parents['base_link'] == 'base_footprint'
+    assert 'base_footprint' not in parents
+    assert len(parents) == len(robot.findall('joint')) == len(robot.findall('link'))-1
+    z = float(robot.find("joint[@name='planar_base_joint']/origin").get('xyz').split()[2])
+    assert z == p['base_height']
+    assert float(planar.find("frame[@name='base_footprint']/pose").text.split()[2]) == -z
+    with pytest.raises(ValueError):
+        render_model(load_profile(ROOT/'config/provisional_diff_drive.yaml'), planar_odometry=True)
+    duplicate = deepcopy(p)
+    duplicate['mounts']['base_footprint'] = {'parent': 'base_link', 'pose': [0]*6}
+    with pytest.raises(ValueError):
+        render_model(duplicate, planar_odometry=True)

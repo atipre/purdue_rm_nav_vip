@@ -32,7 +32,7 @@ python3 tools/nav_goal.py --x 2 --y 0 --yaw 0
 
 Origin is (0,0,0 yaw) in both world XY and the matching map. Inspect the map overlay, scan wall returns, footprint and physical ground truth before goals. map-to-base_link should agree with world/base_link ground truth, including settled Z; map-to-odom is generally NOT identity because command odometry differs from physical motion. Do not click RViz's initial-pose tool: there is no AMCL here. Use Nav2 Goal, not a second velocity publisher.
 
-headless:=true rviz:=false is the remote/server variant, still requiring EGL for scans. It is not a workaround for denied sockets or unsupported rendering. The launch has no estimated localization option; localization:=ground_truth is explicit and exclusive.
+headless:=true rviz:=false is the remote/server variant, still requiring EGL for scans. It is not a workaround for denied sockets or unsupported rendering. This page describes localization:=ground_truth. The new mutually exclusive localization:=amcl workflow, including explicit initial-pose seeding, is in amcl.md; live AMCL acceptance remains pending.
 
 ## Repeatable trials
 

@@ -37,6 +37,10 @@ public:
   {
     link_ = gz::Link(gz::Model(entity).LinkByName(ecm, "base_link"));
     if (!link_.Valid(ecm)) {throw std::runtime_error("GuardedOmniDrive requires base_link");}
+    odom_child_frame_ = sdf->Get<std::string>("odom_child_frame", "base_link").first;
+    if (odom_child_frame_ != "base_link" && odom_child_frame_ != "base_footprint") {
+      throw std::invalid_argument("Unsupported odometry child frame");
+    }
     const double max_v = sdf->Get<double>("max_linear_speed", 0.5).first;
     const double max_w = sdf->Get<double>("max_angular_speed", 1.0).first;
     policy_ = std::make_unique<prm_sentry::CommandPolicy>(max_v, max_w,
@@ -97,7 +101,7 @@ public:
     ignition::msgs::Odometry odom;
     odom.mutable_header()->mutable_stamp()->CopyFrom(gz::convert<ignition::msgs::Time>(info.simTime));
     auto * parent = odom.mutable_header()->add_data(); parent->set_key("frame_id"); parent->add_value("odom");
-    auto * child = odom.mutable_header()->add_data(); child->set_key("child_frame_id"); child->add_value("base_link");
+    auto * child = odom.mutable_header()->add_data(); child->set_key("child_frame_id"); child->add_value(odom_child_frame_);
     odom.mutable_pose()->mutable_position()->set_x(pose_.x);
     odom.mutable_pose()->mutable_position()->set_y(pose_.y);
     odom.mutable_pose()->mutable_orientation()->set_w(std::cos(pose_.yaw/2));
@@ -126,6 +130,7 @@ private:
   std::chrono::steady_clock::duration last_sim_time_{0};
   double mass_{20}, gain_{10}, max_accel_{1}, yaw_gain_{10}, max_torque_{15};
   std::string command_topic_;
+  std::string odom_child_frame_{"base_link"};
   // Destroy transport before the callback's policy and mutex.
   ignition::transport::Node node_;
 };

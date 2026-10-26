@@ -2,6 +2,13 @@
   "audit_date": "2026-10-19",
   "acquisition": "Git clone failed: Could not resolve host: github.com. Selected source files fetched through GitHub connector; snapshots are NOT Git checkouts.",
   "repositories": {
+    "purdue_embedded_control_audit_2026_10_20": {
+      "url": "https://github.com/PurdueRM/Embedded-Control",
+      "commit": "f9045990046a85d03fd4e7c3eb301c33ba250c91",
+      "acquisition": "Read-only GitHub source audit; no firmware copied or launched.",
+      "files_inspected": ["Sentry/inc/chassis_task.h", "Sentry/src/chassis_task.c", "Sentry/src/robot.c", "Sentry/src/gimbal_task.c", "Sentry/inc/robot_tasks.h", "control-base/devices/inc/jetson_orin.h", "control-base/devices/src/jetson_orin.c", "control-base/devices/src/imu_task.c", "control-base/algo/src/omni_locomotion.c"],
+      "submodules": []
+    },
     "turtlebot4_maze_2026_10_20": {
       "url": "https://github.com/turtlebot/turtlebot4_simulator",
       "branch_inspected": "humble",

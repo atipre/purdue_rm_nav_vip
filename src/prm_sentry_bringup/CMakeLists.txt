@@ -21,5 +21,6 @@ if(BUILD_TESTING)
   ament_add_pytest_test(maze_map test/test_maze_map.py)
   ament_add_pytest_test(launch_assembly test/test_launch.py
     APPEND_ENV ROS_LOG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test_ros_logs)
+  ament_add_pytest_test(localization_workflow test/test_workflow.py)
 endif()
 ament_package()

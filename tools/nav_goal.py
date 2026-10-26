@@ -20,6 +20,14 @@ from rclpy.signals import SignalHandlerOptions
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry
+from rcl_interfaces.srv import GetParameters
+
+
+def localization_from_velocity_topic(topic):
+    modes = {'/sim/ground_truth': 'ground_truth', '/sim/odom': 'amcl'}
+    if topic not in modes:
+        raise ValueError('Unknown navigation velocity input; cannot identify supported localization mode')
+    return modes[topic]
 
 
 def main():
@@ -30,6 +38,8 @@ def main():
     parser.add_argument('--timeout', default=120., type=float, help='Wall-clock deadline')
     parser.add_argument('--cancel-after', type=float, help='Deliberately cancel after this many wall seconds')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--localization', default='auto', choices=['auto', 'ground_truth', 'amcl'],
+                        help='Check expected mode; auto identifies the supported launch from its velocity input')
     args = parser.parse_args()
     if not all(math.isfinite(x) for x in (args.x, args.y, args.yaw, args.timeout)) or args.timeout <= 0:
         parser.error('Goal and timeout must be finite; timeout must be positive')
@@ -43,7 +53,7 @@ def main():
     client = ActionClient(node, NavigateToPose, '/navigate_to_pose')
     latest = {}
     node.create_subscription(Odometry, '/sim/ground_truth', lambda msg: latest.update(gt=(msg, time.monotonic())), qos_profile_sensor_data)
-    record = {'goal': {'x': args.x, 'y': args.y, 'yaw': args.yaw}, 'localization': 'ground_truth',
+    record = {'goal': {'x': args.x, 'y': args.y, 'yaw': args.yaw}, 'localization': 'unverified',
               'success': False, 'status': 'not_sent', 'collisions': None,
               'collision_method': 'not measured in this goal runner', 'attempted': 0}
     handle = None
@@ -57,6 +67,7 @@ def main():
         return future.result()
 
     try:
+        print('Waiting for navigation action, simulation clock and evaluation truth...', flush=True)
         ready_deadline = time.monotonic()+30
         while not stopped[0] and time.monotonic() < ready_deadline:
             rclpy.spin_once(node, timeout_sec=.1)
@@ -66,24 +77,42 @@ def main():
             raise RuntimeError('Nav2 action or simulator ground truth not ready within 30 seconds')
         if time.monotonic()-latest['gt'][1] > 1:
             raise RuntimeError('Ground truth is stale')
+        parameter_client = node.create_client(GetParameters, '/bt_navigator/get_parameters')
+        if not parameter_client.wait_for_service(timeout_sec=5.):
+            raise RuntimeError('Navigator parameters unavailable; localization mode not verified')
+        request = GetParameters.Request(); request.names = ['odom_topic']
+        response = await_future(parameter_client.call_async(request), 5)
+        topic = response.values[0].string_value if response.values else ''
+        mode = localization_from_velocity_topic(topic)
+        if args.localization != 'auto' and args.localization != mode:
+            raise RuntimeError(f'Expected {args.localization}, but supported launch velocity input indicates {mode}')
+        record.update(localization=mode, navigation_velocity_topic=topic)
         goal = NavigateToPose.Goal()
         goal.pose.header.frame_id = 'map'; goal.pose.header.stamp = node.get_clock().now().to_msg()
         goal.pose.pose.position.x = args.x; goal.pose.pose.position.y = args.y
         goal.pose.pose.orientation.z = math.sin(args.yaw/2); goal.pose.pose.orientation.w = math.cos(args.yaw/2)
-        handle = await_future(client.send_goal_async(goal), 10)
+        handle = await_future(client.send_goal_async(goal, feedback_callback=lambda msg: latest.update(feedback=msg.feedback)), 10)
         record['attempted'] = 1
         if not handle.accepted:
             record['status'] = 'rejected'; raise RuntimeError('Goal rejected; check lifecycle state and map')
         started = time.monotonic(); sim_start = node.get_clock().now().nanoseconds
+        print(f'Goal accepted in {mode} mode. Wall timeout: {args.timeout:g} seconds.', flush=True)
+        next_progress = started+5
         result_future = handle.get_result_async()
         cancellation = None
         while not result_future.done():
             rclpy.spin_once(node, timeout_sec=.05)
             elapsed = time.monotonic()-started
+            if time.monotonic() >= next_progress:
+                feedback = latest.get('feedback')
+                detail = f', reported remaining {feedback.distance_remaining:.2f} m' if feedback is not None else ''
+                print(f'Navigating: {elapsed:.1f} wall seconds{detail}', flush=True)
+                next_progress = time.monotonic()+5
             reason = 'interrupted' if stopped[0] else 'timeout' if elapsed > args.timeout else \
                 'requested' if args.cancel_after is not None and elapsed > args.cancel_after else None
             if reason and cancellation is None:
                 cancellation = reason
+                print(f'Requesting cancellation: {reason}', flush=True)
                 await_future(handle.cancel_goal_async(), 5)
                 cancel_deadline = time.monotonic()+10
             if cancellation and time.monotonic() > cancel_deadline:

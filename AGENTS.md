@@ -11,4 +11,7 @@ Maintain one producer per TF edge. Never enable ground-truth TF and estimated TF
 Preserve provenance and license notices for any future imported source.
 Preserve official TurtleBot4 maze collision layout; keep its pinned revision and Apache notices.
 Nav2 ground_truth mode is debugging only; never call it sensor-localization validation.
+AMCL mode must never launch ground_truth_correction or use /sim/ground_truth as navigation velocity input.
+AMCL alone owns map->odom; proxy owns odom->base_footprint; RSP owns base_footprint->base_link.
+Ground truth may enter only the evaluation/goal tools in AMCL mode, never initialization or localization feedback.
 Do not invent achieved milestone dates, simulation evidence, hardware values or protocols.

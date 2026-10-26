@@ -37,9 +37,11 @@ def load_profile(path):
     return p
 
 
-def render_model(p, template_path=None):
+def render_model(p, template_path=None, *, planar_odometry=False):
     if p['profile'] == 'provisional_omni':
-        return render_omni(p)
+        return render_omni(p, planar_odometry=planar_odometry)
+    if planar_odometry:
+        raise ValueError('Planar base_footprint odometry requires the omni profile')
     v = dict(p)
     m, length, width, height = (p[k] for k in ('mass', 'length', 'width', 'height'))
     v.update(ixx=m*(width**2+height**2)/12,
@@ -158,9 +160,11 @@ def text_element(parent, tag, value):
     return e
 
 
-def render_omni(p):
+def render_omni(p, *, planar_odometry=False):
     """Single rigid omni proxy; shared SDF/URDF geometry and explicit mount tree."""
     validate_omni(p)
+    if planar_odometry and ('base_footprint' in p['parts'] or 'base_footprint' in p['mounts']):
+        raise ValueError('base_footprint is reserved for the virtual planar navigation frame')
     root = ET.Element('sdf', version='1.8')
     model = ET.SubElement(root, 'model', name='provisional_sentry', canonical_link='base_link')
     robot = ET.Element('robot', name=p['profile'])
@@ -203,6 +207,15 @@ def render_omni(p):
         box(name, part['parent'], part['pose'], part['size'], part['mass'])
     for name, mount in p['mounts'].items():
         box(name, mount['parent'], mount['pose'], None, 0.001)
+    if planar_odometry:
+        # Virtual navigation frame only; no added physical link, mass or contact.
+        frame = ET.SubElement(model, 'frame', name='base_footprint', attached_to='base_link')
+        text_element(frame, 'pose', [0, 0, -p['base_height'], 0, 0, 0]).set('relative_to', 'base_link')
+        ET.SubElement(robot, 'link', name='base_footprint')
+        joint = ET.SubElement(robot, 'joint', name='planar_base_joint', type='fixed')
+        ET.SubElement(joint, 'parent', link='base_footprint')
+        ET.SubElement(joint, 'child', link='base_link')
+        ET.SubElement(joint, 'origin', xyz=f"0 0 {p['base_height']}", rpy='0 0 0')
     # Four freely sliding spherical contacts, NOT a measured wheel arrangement.
     # Decorative double-row wheels expose the photographic cue without claiming kinematics.
     for index, (sx, sy) in enumerate(((1, 1), (1, -1), (-1, 1), (-1, -1))):
@@ -243,6 +256,8 @@ def render_omni(p):
     for name in ('max_linear_speed', 'max_angular_speed', 'velocity_gain', 'max_acceleration', 'yaw_torque_gain', 'max_torque'):
         text_element(drive, name, p[name])
     text_element(drive, 'command_timeout', p['backend_timeout'])
+    if planar_odometry:
+        text_element(drive, 'odom_child_frame', 'base_footprint')
     gt = ET.SubElement(model, 'plugin', filename='ignition-gazebo-odometry-publisher-system', name='ignition::gazebo::systems::OdometryPublisher')
     for tag, value in [('odom_frame', 'world'), ('robot_base_frame', 'base_link'),
                        ('odom_topic', '/sim/ground_truth'), ('tf_topic', '/sim/ground_truth_tf_unused'),

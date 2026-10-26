@@ -31,7 +31,20 @@ odom -> base_link: GuardedOmniDrive only.
 base_link -> tower_left_link, tower_right_link, tower_link, gimbal_yaw_link, imu_link, debug_scan_link and proxy supports: robot_state_publisher.
 tower_link -> lidar_mount_link: robot_state_publisher, provisional fixed relationship.
 gimbal_yaw_link -> gimbal_pitch_link -> camera_mount_link: robot_state_publisher, fixed neutral relationships.
-map -> odom: ground_truth_correction only in navigation launch; absent in standalone sim. AMCL is not implemented or launched.
+map -> odom: ground_truth_correction only in ground_truth mode OR upstream AMCL only in amcl mode; absent in standalone sim.
+
+AMCL-mode override: the proxy alone publishes odom -> base_footprint (Z=0), and robot_state_publisher alone publishes fixed base_footprint -> base_link at nominal profile base_height. /sim/odom child_frame_id becomes base_footprint with identical aligned planar command velocities. Ground truth remains world/base_link. Sensor TF still descends from base_link. The physical model is unchanged and no second odom/base TF is published. AMCL's base_frame_id is base_footprint; other Nav2 base frames remain base_link. The original ground_truth/default standalone contracts above remain unchanged.
+
+In AMCL mode both Nav2 odom_topic values are /sim/odom, and the correction node is absent. /sim/scan also feeds AMCL. New interfaces:
+
+| Topic/service/output | Type | Producer | Consumer | Frame/units/time | Rate |
+|---|---|---|---|---|---|
+| /initialpose or /set_initial_pose | geometry_msgs/msg/PoseWithCovarianceStamped or nav2_msgs/srv/SetInitialPose | RViz or explicit seed utility | AMCL only | map/base_footprint, m/rad, current sim stamp | explicit initialization, not continuous truth |
+| /amcl_pose | geometry_msgs/msg/PoseWithCovarianceStamped | AMCL | inspection/RViz | map/base_footprint, scan timestamp | filter updates, movement/scan driven |
+| map->odom TF | tf2_msgs/msg/TFMessage | AMCL only in amcl mode | Nav2/inspection | map/odom, scan stamp + 0.2 s validity horizon | scan-driven publication |
+| results/localization_MODE_ID.csv and .json | text CSV / JSON | localization_error_recorder | offline evaluation | map/base_link vs world/base_link at same physical timestamp; XY m, wrapped yaw rad | up to 10 Hz sim + normal-shutdown summary |
+
+The recorder subscribes to /sim/ground_truth and TF but publishes no navigation input or transform. Matched/requested/dropped/pending/invalid counts accompany errors; missing alignment is never silently replaced with latest TF. Ground truth in AMCL mode is allowed only in evaluation/goal tools, not localization or initialization. Pose metrics do not imply collision-free motion. See amcl.md for complete timing/initialization semantics.
 
 World ground truth is bridged as a message only; /sim/ground_truth_tf_unused is not bridged. Thus base_link never receives a second TF parent from world. The SDF model origin and physical base_link coincide, with the spawn height applied to the model. odom starts at the commanded planar origin with Z=0; world ground truth includes physical base height and settling.
 

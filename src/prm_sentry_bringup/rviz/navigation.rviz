@@ -45,11 +45,19 @@ Visualization Manager:
     - Class: rviz_default_plugins/TF
       Name: Frames
       Enabled: false
+    - Class: rviz_default_plugins/PoseWithCovariance
+      Name: AMCL planar pose
+      Enabled: true
+      Topic:
+        Value: /amcl_pose
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
   Tools:
     - Class: rviz_default_plugins/Interact
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetInitialPose
     - Class: nav2_rviz_plugins/GoalTool
   Views:
     Current:

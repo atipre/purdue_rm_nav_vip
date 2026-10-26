@@ -33,7 +33,10 @@ def setup(context):
     if not all(math.isfinite(x) for x in spawn_pose):
         raise ValueError('Spawn coordinates must be finite')
     p = load_profile(LaunchConfiguration('profile').perform(context))
-    sdf, urdf = render_model(p, desc / 'models/provisional.sdf.in')
+    planar = LaunchConfiguration('planar_odometry').perform(context).lower()
+    if planar not in ('true', 'false'):
+        raise ValueError('planar_odometry must be true or false')
+    sdf, urdf = render_model(p, desc / 'models/provisional.sdf.in', planar_odometry=planar == 'true')
     headless = LaunchConfiguration('headless').perform(context).lower()
     if headless not in ('true', 'false'):
         raise ValueError('headless must be true or false')
@@ -97,6 +100,8 @@ def generate_launch_description():
         DeclareLaunchArgument('x', default_value='0.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),
+        DeclareLaunchArgument('planar_odometry', default_value='false', choices=['true', 'false'],
+                              description='Omni only: odom->base_footprint with nominal fixed base_link height'),
         DeclareLaunchArgument('profile', default_value=str(desc / 'config/provisional_omni.yaml'),
                               description='Omni is default; legacy provisional_diff_drive.yaml remains a diagnostic profile'),
         DeclareLaunchArgument('command_source', default_value='manual', choices=['manual', 'autonomous']),

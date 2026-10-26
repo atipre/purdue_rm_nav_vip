@@ -9,7 +9,7 @@ Ubuntu 22.04.5 x86_64; Humble rclcpp 16.0.21; Fortress Gazebo 6.18.0; SDFormat 1
 | Check | Result | Scope |
 |---|---|---|
 | colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo | PASS, 4 packages | C++ gate/plugin/correction, Python/config and generated-map installation |
-| colcon test --return-code-on-test-failure; colcon test-result --verbose | PASS after fixes: 41 reported tests, 0 errors/failures/skips | 35 individual cases plus 6 CTest wrappers; model/SDF, command policy, planar math, GT transforms/interpolation, maze raster, footprint, goal-tolerance consistency and launch assembly |
+| colcon test --return-code-on-test-failure; colcon test-result --verbose | PASS after AMCL implementation: 56 reported tests, 0 errors/failures/skips | Includes CTest wrappers; model/SDF, command policy, planar math, GT transforms/interpolation, maze raster, footprint, goal-tolerance consistency, mode isolation, explicit pose seed and evaluation metrics |
 | python3 tools/check_assets.py | PASS | Both profiles expand; frames/bridge directions/resources/package names/Python syntax |
 | ign sdf -k src/prm_sentry_sim/worlds/training.sdf | PASS | Actual installed SDFormat validation, not just XML parsing |
 | Generated differential and omni SDF through ign sdf -k | PASS in pytest | Schema and frame graphs |
@@ -19,17 +19,18 @@ Ubuntu 22.04.5 x86_64; Humble rclcpp 16.0.21; Fortress Gazebo 6.18.0; SDFormat 1
 | Baseline differential launch and new default omni launch | BLOCKED in execution | ROS/Gazebo sockets denied; server exits before world/sensor validation |
 | Official maze through ign sdf -k | PASS | Adapted Fortress world is schema valid |
 | Comparison with pinned official maze source | PASS | All 41 collision geometries and model/link/collision poses preserved |
-| ros2 launch prm_sentry_bringup navigation.launch.py --show-args | PASS | Installed launch exposes ground_truth-only mode, profile, headless and RViz |
+| ros2 launch prm_sentry_bringup navigation.launch.py --show-args | PASS | Installed launch exposes ground_truth/amcl modes, recording directory, profile, headless and RViz |
 | Maze/Nav2 launch, headless:=true rviz:=false | BLOCKED | Gazebo/create sockets denied, exits 255 before physics; Nav2 plugins/map partially configured, not goal validation |
 | Live inspection, motion checks, backend-watchdog test | USER-REPORTED PASS | See exact host output below; agent did not independently run live physics |
 | Initial host autonomous goal (2,0,0), before correction | USER-REPORTED FAIL, status 6 / aborted | Near-goal stall; retained as failure evidence below |
 | Host open/detour goals, after correction | USER-PROVIDED PASS, status 4 for both | One trial each, not a reliability estimate |
 | Host cancellation / occupied-goal rejection | Expected status 5 / 6 | User observed stop after cancellation; collision counts still unmeasured |
-| Sensor localization, quantitative collision measurement | NOT IMPLEMENTED | Do not infer from ground-truth navigation or chassis tests |
+| AMCL sensor-localization mode | INITIAL HOST SMOKE RUN PASS | Three goals succeeded in one host run; saved CSV/JSON inspected locally; agent live execution remains blocked |
+| Quantitative collision measurement | NOT IMPLEMENTED | Do not infer collision counts from successful goals or observation |
 
 The new schema tests exposed non-unique visual/collision names in the original robot and training world. Those names were corrected, then both generated profiles and the world passed SDFormat validation.
 
-New launch-assembly tests evaluate generated parameters without starting processes: both costmaps must follow a changed overhang, profile speed/diagonal-acceleration bounds must be honored, installed map/BT resources must exist, and unimplemented AMCL/differential modes must be rejected. The map-threshold assertion caught unknown-gray 205 being incorrectly classified free with free_thresh=0.25; the generator now uses 0.196 and rebuilding regenerates the map. The GT invalid-pose test also corrected its zero-quaternion fixture: ROS defaults to an identity quaternion, so the test must explicitly set w=0.
+Launch-assembly tests evaluate generated parameters without starting processes: both costmaps must follow a changed overhang, profile speed/diagonal-acceleration bounds must be honored, installed map/BT resources must exist, and unsupported localization/differential navigation modes must be rejected. AMCL is now supported and tested separately. The map-threshold assertion caught unknown-gray 205 being incorrectly classified free with free_thresh=0.25; the generator now uses 0.196 and rebuilding regenerates the map. The GT invalid-pose test also corrected its zero-quaternion fixture: ROS defaults to an identity quaternion, so the test must explicitly set w=0.
 
 Runtime attempts logged getifaddrs: Operation not permitted and Error creating socket: Operation not permitted. Gazebo exited 255. The sandbox also prevented writes to its default ~/.ignition log location; /dev/dri was not exposed. robot_state_publisher reported the generated structure/mount segments, but DDS/TF transport delivery was not verified. Failure handling requested shutdown of the coupled child processes. Do not label the physical simulation functional based on those startup messages or the launcher returning zero.
 
@@ -70,6 +71,32 @@ These are actual user-provided outputs, also read from local result JSON files, 
 
 Both completed routes were within the configured 0.15 m / 0.15 rad tolerances. The user observed no collision on the detour and confirmed physical stopping after cancellation. These are manual observations without an instrumented collision count or stopping-time bound. All result records have collisions=null, not zero. The occupied-goal outcome is a rejection smoke test, not a demonstration that a free but disconnected goal was detected unreachable. No video, repeated statistical dataset, constrained-passage result, measured tracking error or sensor-localization result is claimed. The initial pre-correction failure remains above; do not report these selected trials as an overall achieved navigation success rate.
 
+## AMCL and independent pose-error recording implementation
+
+Installed nav2_amcl is 1.1.20. All four packages rebuilt successfully after the AMCL additions. The final colcon test/test-result run reported 56 tests with zero errors/failures/skips; asset checks, rosdep check and git diff --check passed. CLI help for both goal and initial-pose tools and installed navigation launch arguments were also checked. An unredirected launch-argument check failed because ~/.ros/log is read-only in the sandbox; retrying with ROS_LOG_DIR="$PWD/log/argument_check" passed. These checks do not demonstrate live localization.
+
+New tests cover mutually exclusive correction owners and Nav2 odometry sources in both launch modes, AMCL's OmniMotionModel and explicit initialization policy, nominal-height preservation through base_footprint without physical-link changes, invalid/overflowing pose covariance inputs, goal-mode detection, wrapped-yaw/XY error statistics, missing-data behavior and exact-time TF interpolation instead of latest-transform substitution. The planar omni SDF is checked with installed SDFormat alongside the existing model variants.
+
+The bounded installed launch attempt used localization:=amcl headless:=true rviz:=false and a temporary results directory. It failed before usable simulation: getifaddrs/socket operations were denied and Gazebo/bridge exited 255. RSP parsed the additional base_footprint segment. AMCL began configuration but teardown invalidated its ROS context; its lifecycle transition did not complete. The spawn process also exited -11 during the failed-start teardown. Neither AMCL activation nor normal active-stack shutdown is claimed. The launcher returning zero does not make this attempt a pass. Local ignored log: log/amcl_runtime_attempt.txt.
+
+The recorder created a CSV and a normal-teardown JSON in /tmp/prm_amcl_runtime_evaluation. The JSON correctly contained zero requested/matched samples and null error statistics. This checks only empty-run file handling, not live timestamp matching, localization accuracy or valid TF delivery. No localization RMS, convergence time or navigation success is reported for AMCL. Follow docs/amcl.md on the unrestricted Ubuntu host; initialize explicitly before waiting for navigator activation, and preserve the continuous localization CSV plus individual goal JSON files.
+
+## Subsequent host AMCL run — October 20, reviewed October 26
+
+The user ran AMCL on the unrestricted host; the following retained local files were read by the agent. These are not agent-executed live trials. Earlier blocked-launch observations above remain valid for the sandbox, but do not describe this later host run.
+
+| Goal / local result filename | Status | Simulation seconds | Independent final XY / yaw error |
+|---|---|---|---|
+| (2,0,0), goal_20261020T165146456708Z.json | 4, succeeded | 6.842 | 0.129482 m / 0.039032 rad |
+| (-2,2,0), goal_20261020T165308298953Z.json | 4, succeeded | 20.088 | 0.112698 m / 0.025772 rad |
+| (0,0,0), goal_20261020T165340970928Z.json | 4, succeeded | 11.774 | 0.117208 m / 0.136035 rad |
+
+All three records identify localization=amcl and navigation_velocity_topic=/sim/odom. Collision counts remain null. These selected goals are one run, not an estimated navigation reliability or proof of collision-free operation.
+
+localization_amcl_1792515043102608222.csv and its same-stem JSON contain 1,755 matched samples from simulation seconds 21.0 through 196.4 at 10 Hz, with finite values and no interior timestamp gaps. Summary: 1,964 requested, 209 dropped, zero pending/invalid messages and one clock epoch. Missing startup coverage is consistent with initialization; do not treat it as zero error. Position RMS is 0.027657699 m, maximum 0.105494082 m; yaw RMS is 0.044583736 rad and maximum 0.206665918 rad. CSV recomputation agrees with the summary. Whole-run statistics include substantial stationary time: selecting consecutive samples with physical XY speed greater than 0.02 m/s gives 354 samples and position RMS 0.039224916 m. This speed threshold is an analysis selection, not an acceptance requirement.
+
+The recording supports a first sensor-localized software integration result with independent truth evaluation. It does not validate physical wheel odometry, Livox fidelity, offset-seed recovery, repeated success, constrained passages or instrumented collisions. Raw results remain ignored/local; no CSV/JSON evidence assets are included in the source commit.
+
 ## Run on the unrestricted Ubuntu host
 
 1. Build/source as in README. Start default sim with headless:=false; confirm the robot settles upright and remains stable for 30 simulation seconds.
@@ -86,4 +113,4 @@ The proxy's /sim/odom is guarded-command integration and will differ from physic
 
 ## Remaining acceptance evidence
 
-The implemented slice is source/build/schema verified with user-provided host chassis and ground-truth navigation smoke trials. Live physics remains blocked for the agent. Repeatability, a constrained passage, instrumented collision/tracking metrics and normal active-stack shutdown evidence remain to be collected using docs/navigation.md. Hardware dimensions, wheel arrangement, COM, sensor identity/extrinsics and controls limits remain pending. Sensor localization, realistic LiDAR timing, camera perception, ramps and a validated navigation success-rate dataset remain unfinished. Ground-truth correction is not estimated localization.
+The implemented slice is source/build/schema verified with host chassis, ground-truth navigation and initial AMCL navigation smoke evidence. Live physics remains blocked for the agent. Repeatability, offset initialization, a constrained passage, instrumented collision/tracking metrics and full normal active-stack shutdown evidence remain to be collected. Hardware dimensions, wheel arrangement, COM, sensor identity/extrinsics and controls limits remain pending. AMCL has one recorded run, not broad validation; realistic LiDAR timing, camera perception, ramps and a validated navigation success-rate dataset remain unfinished. Ground-truth correction is not estimated localization.

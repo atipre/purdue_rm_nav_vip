@@ -2,11 +2,13 @@
 
 The default is now a photo-informed, provisional **omnidirectional** robot for flat-ground development. It has a chassis, elevated tower/overhang, a fixed neutral launcher envelope, explicit sensor mounts, a C++ guarded chassis proxy, and ROS bridges. Geometry, mass, dynamics and mount relationships remain placeholders.
 
-The new navigation baseline adds the official TurtleBot4 flat maze, a matching generated occupancy map, upstream Nav2 with an omnidirectional DWB controller, RViz, and a simulation-only ground-truth correction node. No ramps or external model downloads. This is a debugging baseline, not sensor localization or production-ready navigation.
+The navigation baseline includes the official TurtleBot4 flat maze, a matching generated occupancy map, upstream Nav2 with an omnidirectional DWB controller, RViz, and mutually exclusive ground-truth or AMCL localization. No ramps or external model downloads. Both modes have host navigation smoke-test evidence; AMCL has one recorded three-goal run, not a repeatability study. Neither is production-ready or a physical sensor-fidelity claim.
 
-October 20 evidence: the user reported passing live sensor-rate, omni-axis, source-isolation and stopping checks on the Ubuntu host. After correcting a DWB/goal-checker tolerance mismatch, host trials succeeded for an open route and a static detour; cancellation was acknowledged with an observed stop, and an occupied goal was rejected. The four-package build and 41 reported automated tests pass here. The agent sandbox denies Gazebo sockets, so these are user-provided host results, not agent-run live trials. See [validation](docs/validation.md) for measurements and limitations and [navigation workflow](docs/navigation.md) for reproduction.
+October 20 evidence: the user reported passing live sensor-rate, omni-axis, source-isolation and stopping checks on the Ubuntu host. After correcting a DWB/goal-checker tolerance mismatch, ground-truth trials succeeded for an open route and a static detour; cancellation was acknowledged with an observed stop, and an occupied goal was rejected. A subsequent AMCL run completed forward, detour and return goals; its saved CSV has 1,755 matched samples with 0.02766 m position RMS. The four-package build and 56 reported automated tests pass here, including the new AMCL configuration and evaluation checks. The agent sandbox denies Gazebo sockets, so live execution is host-provided evidence; saved files were inspected locally. See [validation](docs/validation.md) for measurements and limitations and [navigation workflow](docs/navigation.md) for reproduction.
 
 See [hardware evidence](docs/hardware_assumptions.md), [architecture](docs/architecture.md), [interfaces](docs/interfaces.md), [validation](docs/validation.md), and [source provenance](docs/upstream_sources.md). The user's robot photograph is retained unchanged only in the local workspace. Images, videos, generated maps/results and reference checkouts are excluded from version control; the photo is not required to run the model.
+
+The existing Purdue firmware/ROS command semantics are audited in [hardware contract](docs/purdue_hardware_contract.md). A hardware adapter is intentionally not implemented until controls confirms the deployed yaw/frame policy.
 
 ## Setup and build
 
@@ -59,6 +61,27 @@ ros2 launch prm_sentry_sim sim.launch.py world:=maze headless:=false command_sou
 ```
 
 The map is generated during the build from the preserved official collision geometry (5 cm cells, southwest origin -10.5, -10.5). It is a map of this environment, not a competition field or evidence of Purdue sensor accuracy. World provenance and Apache notices are retained in src/prm_sentry_sim/licenses/.
+
+## AMCL mode: initial host smoke run recorded
+
+Stop the previous launch. In terminal A, with the rebuilt workspace sourced:
+
+```bash
+ros2 launch prm_sentry_bringup navigation.launch.py localization:=amcl headless:=false rviz:=true
+```
+
+In terminal B, source the workspace and seed the known experimental starting location with uncertainty:
+
+```bash
+python3 tools/set_initial_pose.py --x 0 --y 0 --yaw 0
+ros2 lifecycle get /bt_navigator
+# Wait for active, inspect /amcl_pose and scan alignment, then:
+python3 tools/nav_goal.py --localization amcl --x 2 --y 0 --yaw 0
+```
+
+Before initialization, navigation activation can wait for map->odom. Do not wait for bt_navigator to become active BEFORE supplying AMCL's initial guess. The seed utility does not read ground truth. Nav2 now uses /sim/odom, still explicitly command-integrated rather than real wheel feedback. AMCL alone publishes map->odom; no ground-truth correction is launched. An AMCL-only planar base_footprint preserves nominal base_link height; the existing GT mode is unchanged. Full workflow, longer-route trial and limitations: [AMCL instructions](docs/amcl.md).
+
+Both modes default to read-only localization error recording at up to 10 Hz simulation time. Unique CSV files under ignored results/ compare map/base_link TF to physical world/base_link at matching timestamps; normal Ctrl-C shutdown writes a JSON with RMS/max errors and sample coverage. No matched samples means null metrics, not a pass. record_localization:=false disables recording; results_dir:=/absolute/path changes its destination. This recorder never feeds navigation, and does not measure collisions. Goal JSON now identifies the supported active mode from Nav2's velocity input and reports progress while waiting.
 
 ## Launch and manually drive
 

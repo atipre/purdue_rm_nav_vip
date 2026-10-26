@@ -21,6 +21,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--duration', type=float, default=10)
     parser.add_argument('--scan-frame', default='debug_scan_link', help='Use lidar_link for the legacy differential profile')
+    parser.add_argument('--odom-child', default='base_link', choices=['base_link', 'base_footprint'],
+                        help='Use base_footprint in AMCL/planar-odometry mode')
     args = parser.parse_args()
     if not math.isfinite(args.duration) or args.duration < 2:
         parser.error('duration must be finite and at least 2 seconds')
@@ -41,7 +43,7 @@ def main():
                 errors.append('scan: no finite obstacle returns in enclosed training world')
         if name == 'imu' and msg.header.frame_id != 'imu_link':
             errors.append(f'imu frame: {msg.header.frame_id!r}')
-        if name == 'odom' and (msg.header.frame_id, msg.child_frame_id) != ('odom', 'base_link'):
+        if name == 'odom' and (msg.header.frame_id, msg.child_frame_id) != ('odom', args.odom_child):
             errors.append(f'odom frames: {msg.header.frame_id}, {msg.child_frame_id}')
 
     subscriptions = []

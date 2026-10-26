@@ -19,11 +19,13 @@ def load_launch():
 
 def context(profile, mode='ground_truth'):
     ctx = LaunchContext()
-    ctx.launch_configurations.update(profile=str(profile), localization=mode, rviz='false', headless='true')
+    ctx.launch_configurations.update(profile=str(profile), localization=mode, rviz='false', headless='true',
+                                     record_localization='true', results_dir='/tmp/prm_evaluation_test_unused')
     return ctx
 
 
-def test_launch_derives_limits_footprint_and_installed_assets(tmp_path, monkeypatch):
+@pytest.mark.parametrize('mode', ['ground_truth', 'amcl'])
+def test_launch_derives_limits_footprint_and_installed_assets(tmp_path, monkeypatch, mode):
     module = load_launch()
     desc = Path(get_package_share_directory('prm_sentry_description'))
     profile = yaml.safe_load((desc/'config/provisional_omni.yaml').read_text())
@@ -39,10 +41,33 @@ def test_launch_derives_limits_footprint_and_installed_assets(tmp_path, monkeypa
         return folder
 
     monkeypatch.setattr(module.tempfile, 'TemporaryDirectory', capture)
+    actual_node = module.Node
+    node_specs = []
+
+    def capture_node(**kwargs):
+        node_specs.append(kwargs)
+        return actual_node(**kwargs)
+
+    monkeypatch.setattr(module, 'Node', capture_node)
     try:
-        actions = module.setup(context(path))
+        actions = module.setup(context(path, mode))
         assert actions
         parameters = yaml.safe_load((Path(owned[0].name)/'nav2.yaml').read_text())
+        executables = [spec['executable'] for spec in node_specs]
+        assert ('amcl' in executables) == (mode == 'amcl')
+        assert ('ground_truth_correction' in executables) == (mode == 'ground_truth')
+        assert 'localization_error_recorder' in executables
+        for name in ('bt_navigator', 'controller_server'):
+            assert parameters[name]['ros__parameters']['odom_topic'] == ('/sim/odom' if mode == 'amcl' else '/sim/ground_truth')
+        if mode == 'amcl':
+            amcl = parameters['amcl']['ros__parameters']
+            assert amcl['base_frame_id'] == 'base_footprint'
+            assert amcl['robot_model_type'] == 'nav2_amcl::OmniMotionModel'
+            assert amcl['scan_topic'] == '/sim/scan'
+            assert amcl['set_initial_pose'] is False
+            assert amcl['always_reset_initial_pose'] is True
+            assert amcl['tf_broadcast'] is True
+            assert not any('ground_truth' in str(value) for key, value in parameters.items())
         controller = parameters['controller_server']['ros__parameters']['FollowPath']
         goal_checker = parameters['controller_server']['ros__parameters']['goal_checker']
         assert controller['xy_goal_tolerance'] == goal_checker['xy_goal_tolerance']
@@ -74,4 +99,4 @@ def test_reject_incompatible_navigation_mode(invalid):
     desc = Path(get_package_share_directory('prm_sentry_description'))
     profile = desc/'config'/('provisional_diff_drive.yaml' if invalid == 'diff_profile' else 'provisional_omni.yaml')
     with pytest.raises(ValueError):
-        module.setup(context(profile, 'amcl' if invalid == 'estimated_mode' else 'ground_truth'))
+        module.setup(context(profile, 'lio' if invalid == 'estimated_mode' else 'ground_truth'))

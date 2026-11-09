@@ -13,6 +13,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from prm_sentry_description.model import load_profile, render_model
 from prm_sentry_bringup.footprint import collision_footprint
+from prm_sentry_bringup.controller_config import configure_controller
 
 
 def setup(context):
@@ -34,20 +35,23 @@ def setup(context):
     sdf, _ = render_model(profile)
     footprint = str(collision_footprint(sdf))
     parameters = yaml.safe_load((bringup/'config/nav2.yaml').read_text())
+    controller_choice = LaunchConfiguration('controller', default='dwb').perform(context)
+    stress = LaunchConfiguration('stress', default='nominal').perform(context)
+    if stress not in ('nominal', 'scan_noise', 'scan_dropout', 'odom_bias'):
+        raise ValueError('Unknown stress profile')
+    if controller_choice == 'mppi': get_package_share_directory('nav2_mppi_controller')
     if mode == 'amcl':
         parameters.update(yaml.safe_load((bringup/'config/amcl.yaml').read_text()))
         for name in ('bt_navigator', 'controller_server'):
             parameters[name]['ros__parameters']['odom_topic'] = '/sim/odom'
+    if stress in ('scan_noise', 'scan_dropout'):
+        for name in ('local_costmap', 'global_costmap'):
+            parameters[name][name]['ros__parameters']['obstacle_layer']['scan']['topic'] = '/sim/scan_nav'
+        if mode == 'amcl': parameters['amcl']['ros__parameters']['scan_topic'] = '/sim/scan_nav'
     for name in ('local_costmap', 'global_costmap'):
         parameters[name][name]['ros__parameters']['footprint'] = footprint
-    controller = parameters['controller_server']['ros__parameters']['FollowPath']
-    v, w = min(.3, profile['max_linear_speed']), min(.8, profile['max_angular_speed'])
-    for axis in ('x', 'y'):
-        controller['max_vel_'+axis] = v
-        controller['min_vel_'+axis] = -v
-        controller['acc_lim_'+axis] = min(.8, profile['max_acceleration']/2**.5)
-        controller['decel_lim_'+axis] = -controller['acc_lim_'+axis]
-    controller['max_speed_xy'] = v; controller['max_vel_theta'] = w
+    configure_controller(parameters, profile, controller_choice,
+                         yaml.safe_load((bringup/'config/mppi.yaml').read_text()) if controller_choice == 'mppi' else None)
     parameters['map_server']['ros__parameters']['yaml_filename'] = str(bringup/'maps/maze.yaml')
     navigator = parameters['bt_navigator']['ros__parameters']
     navigator['default_nav_to_pose_bt_xml'] = str(bringup/'behavior_trees/navigate.xml')
@@ -88,6 +92,8 @@ def setup(context):
                           'planar_odometry': 'true' if mode == 'amcl' else 'false',
                           'record_collisions': LaunchConfiguration('record_collisions'),
                           'results_dir': LaunchConfiguration('results_dir'),
+                          'stress': LaunchConfiguration('stress', default='nominal'),
+                          'stress_seed': LaunchConfiguration('stress_seed', default='1'),
                           'x': '0.0', 'y': '0.0', 'yaw': '0.0'}.items())
 
     def cleanup(_event, _context):
@@ -111,6 +117,9 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('rviz', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('localization', default_value='ground_truth', choices=['ground_truth', 'amcl']),
+        DeclareLaunchArgument('controller', default_value='dwb', choices=['dwb', 'dwb_matched', 'mppi']),
+        DeclareLaunchArgument('stress', default_value='nominal', choices=['nominal', 'scan_noise', 'scan_dropout', 'odom_bias']),
+        DeclareLaunchArgument('stress_seed', default_value='1'),
         DeclareLaunchArgument('record_localization', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('record_collisions', default_value='true', choices=['true', 'false']),
         DeclareLaunchArgument('results_dir', default_value=str(Path.cwd()/'results')),

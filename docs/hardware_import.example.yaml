@@ -1,0 +1,21 @@
+# Current design supplied/confirmed by the user, Nov 2. No fabricated dimensions.
+# Paths resolve under the explicitly selected --cad-root, not the model package.
+schema_version: 1
+authoritative_native_assembly: Sentry Assem.SLDASM
+current_design_confirmed_by_user: true
+runtime_units: m_kg_s
+cad_length_units: mm
+nominal_wheel_diameter_m: 0.152  # CAD label; not calibrated rolling diameter
+neutral_assembly:
+  file: null
+  sha256: null
+rigid_parts: []
+# Each future entry: name, collision_stl, sha256, mesh_to_base_xyz_rpy.
+# Mesh coordinates use cad_length_units; transforms use meters/radians REP 103.
+mass_properties:
+  mass_kg: null
+  center_of_mass_m: null
+  inertia_kg_m2: null
+  inertia_reference: center_of_mass_base_axes
+  operating_configuration: null
+sensor_mounts: null

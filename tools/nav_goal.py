@@ -23,6 +23,8 @@ from nav_msgs.msg import Odometry
 from rcl_interfaces.srv import GetParameters
 from ros_gz_interfaces.msg import ParamVec
 from prm_sentry_sim.collision_status import parse_status, require_fresh, CollisionWindow
+from prm_sentry_bringup.readiness import NavigationProbe
+from prm_sentry_bringup.observations import StopObservation
 
 
 def localization_from_velocity_topic(topic):
@@ -44,8 +46,10 @@ def main():
                         help='Check expected mode; auto identifies the supported launch from its velocity input')
     parser.add_argument('--require-collision-monitor', action='store_true',
                         help='Refuse motion unless fresh contact measurement is ready; lost coverage invalidates metrics')
+    parser.add_argument('--ready-timeout', type=float, default=45., help='Wall-time readiness deadline, separate from goal timeout')
     args = parser.parse_args()
-    if not all(math.isfinite(x) for x in (args.x, args.y, args.yaw, args.timeout)) or args.timeout <= 0:
+    if args.output is not None and args.output.exists(): parser.error('Result path already exists; choose a new path before sending motion')
+    if not all(math.isfinite(x) for x in (args.x, args.y, args.yaw, args.timeout, args.ready_timeout)) or min(args.timeout, args.ready_timeout) <= 0:
         parser.error('Goal and timeout must be finite; timeout must be positive')
     if args.cancel_after is not None and (not math.isfinite(args.cancel_after) or args.cancel_after <= 0):
         parser.error('cancel-after must be finite and positive')
@@ -76,6 +80,7 @@ def main():
               'collision_method': 'unavailable: no verified contact measurement window',
               'collision_measurement_ready': False, 'collision_free': None, 'attempted': 0}
     handle = None
+    probe = NavigationProbe(node, args.localization)
 
     def await_future(future, seconds):
         deadline = time.monotonic()+seconds
@@ -86,7 +91,12 @@ def main():
         return future.result()
 
     try:
-        print('Waiting for navigation action, simulation clock and evaluation truth...', flush=True)
+        report = probe.wait(args.ready_timeout, interrupted=lambda: stopped[0])
+        record['preflight'] = report
+        if not report['ready'] or stopped[0]:
+            record['failure_category'] = 'setup_failure'
+            raise RuntimeError('Preflight failed: '+'; '.join(report['blockers']))
+        print('Preflight passed; waiting for navigation action and evaluation truth...', flush=True)
         ready_deadline = time.monotonic()+30
         while not stopped[0] and time.monotonic() < ready_deadline:
             rclpy.spin_once(node, timeout_sec=.1)
@@ -123,8 +133,11 @@ def main():
         handle = await_future(client.send_goal_async(goal, feedback_callback=lambda msg: latest.update(feedback=msg.feedback)), 10)
         record['attempted'] = 1
         if not handle.accepted:
-            record['status'] = 'rejected'; raise RuntimeError('Goal rejected; check lifecycle state and map')
+            record['status'] = 'rejected'; record['failure_category'] = 'goal_rejected'
+            record['rejection_diagnostics'] = probe.snapshot()
+            raise RuntimeError('Goal rejected after preflight; see rejection_diagnostics (readiness can change)')
         started = time.monotonic(); sim_start = node.get_clock().now().nanoseconds
+        record['action_start_simulation_seconds'] = sim_start*1e-9
         print(f'Goal accepted in {mode} mode. Wall timeout: {args.timeout:g} seconds.', flush=True)
         next_progress = started+5
         result_future = handle.get_result_async()
@@ -148,13 +161,22 @@ def main():
                 raise RuntimeError('Cancellation did not finish within 10 seconds; inspect Nav2 and stop the simulation')
         result = result_future.result()
         record.update(status=int(result.status), success=result.status == GoalStatus.STATUS_SUCCEEDED,
+                      action_end_simulation_seconds=node.get_clock().now().nanoseconds*1e-9,
                       wall_seconds=time.monotonic()-started,
                       simulation_seconds=(node.get_clock().now().nanoseconds-sim_start)*1e-9,
                       cancellation=cancellation)
-        # Allow a final physical-pose sample to arrive after the action result.
-        settle = time.monotonic()+.3
-        while time.monotonic() < settle:
+        if not record['success']:
+            record['failure_category'] = 'canceled' if result.status == GoalStatus.STATUS_CANCELED else 'navigation_failure'
+        # Action status alone does not prove stopping. No commands are sent here.
+        stop_observation = StopObservation(record['action_end_simulation_seconds'], time.monotonic())
+        settle = time.monotonic()+3.
+        while time.monotonic() < settle and not stop_observation.confirmed:
             rclpy.spin_once(node, timeout_sec=.05)
+            physical_msg = latest['gt'][0]; pose = physical_msg.pose.pose; q = pose.orientation
+            stamp = physical_msg.header.stamp.sec+physical_msg.header.stamp.nanosec*1e-9
+            yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+            stop_observation.add(stamp, pose.position.x, pose.position.y, yaw, time.monotonic())
+        record.update(stop_observation.result())
         if time.monotonic()-latest['gt'][1] > 1:
             raise RuntimeError('Final ground truth stale; error metrics unavailable')
         physical = latest['gt'][0].pose.pose
@@ -183,7 +205,8 @@ def main():
             record.update(collision_window[0].result())
         output = args.output or Path('results')/('goal_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(record, indent=2)+'\n')
+        with output.open('x') as stream:
+            json.dump(record, stream, indent=2); stream.write('\n')
         print(json.dumps(record, indent=2)); print('Saved:', output)
         node.destroy_node(); rclpy.shutdown()
 

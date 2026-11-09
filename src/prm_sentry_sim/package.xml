@@ -9,6 +9,8 @@
   <exec_depend>launch_ros</exec_depend><exec_depend>ament_index_python</exec_depend>
   <exec_depend>prm_sentry_description</exec_depend><depend>prm_sentry_interfaces</depend>
   <depend>ignition-gazebo6</depend>
+  <depend>rclcpp</depend>
+  <build_depend>sensor_msgs</build_depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>
   <test_depend>ros_gz_bridge</test_depend><test_depend>ros_gz_interfaces</test_depend>

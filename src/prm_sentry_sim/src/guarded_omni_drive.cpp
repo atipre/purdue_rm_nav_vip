@@ -50,6 +50,11 @@ public:
     max_accel_ = sdf->Get<double>("max_acceleration", 1.0).first;
     yaw_gain_ = sdf->Get<double>("yaw_torque_gain", 10.0).first;
     max_torque_ = sdf->Get<double>("max_torque", 15.0).first;
+    odom_linear_scale_ = sdf->Get<double>("odom_linear_scale", 1.0).first;
+    odom_yaw_scale_ = sdf->Get<double>("odom_yaw_scale", 1.0).first;
+    for (const double scale : {odom_linear_scale_, odom_yaw_scale_}) {
+      if (!std::isfinite(scale) || scale < .5 || scale > 1.5) {throw std::invalid_argument("Invalid synthetic odometry scale");}
+    }
     for (const double value : {mass_, gain_, max_accel_, yaw_gain_, max_torque_}) {
       if (!std::isfinite(value) || value <= 0) {throw std::invalid_argument("Invalid omni servo parameters");}
     }
@@ -94,7 +99,7 @@ public:
     link_.AddWorldWrench(ecm, {world_force.x, world_force.y, 0}, {0, 0, torque});
 
     // Open-loop command dead reckoning. This is explicitly NOT wheel feedback or truth.
-    pose_ = integrate(pose_, command[0], command[1], command[5],
+    pose_ = integrate(pose_, command[0]*odom_linear_scale_, command[1]*odom_linear_scale_, command[5]*odom_yaw_scale_,
       std::chrono::duration<double>(info.dt).count());
     if (info.simTime-last_publish_ < std::chrono::milliseconds(20)) {return;}
     last_publish_ = info.simTime;
@@ -106,9 +111,9 @@ public:
     odom.mutable_pose()->mutable_position()->set_y(pose_.y);
     odom.mutable_pose()->mutable_orientation()->set_w(std::cos(pose_.yaw/2));
     odom.mutable_pose()->mutable_orientation()->set_z(std::sin(pose_.yaw/2));
-    odom.mutable_twist()->mutable_linear()->set_x(command[0]);
-    odom.mutable_twist()->mutable_linear()->set_y(command[1]);
-    odom.mutable_twist()->mutable_angular()->set_z(command[5]);
+    odom.mutable_twist()->mutable_linear()->set_x(command[0]*odom_linear_scale_);
+    odom.mutable_twist()->mutable_linear()->set_y(command[1]*odom_linear_scale_);
+    odom.mutable_twist()->mutable_angular()->set_z(command[5]*odom_yaw_scale_);
     odom_pub_.Publish(odom);
     ignition::msgs::Pose_V tf;
     auto * transform = tf.add_pose(); transform->CopyFrom(odom.pose());
@@ -129,6 +134,7 @@ private:
   std::chrono::steady_clock::duration last_publish_{0};
   std::chrono::steady_clock::duration last_sim_time_{0};
   double mass_{20}, gain_{10}, max_accel_{1}, yaw_gain_{10}, max_torque_{15};
+  double odom_linear_scale_{1.0}, odom_yaw_scale_{1.0};
   std::string command_topic_;
   std::string odom_child_frame_{"base_link"};
   // Destroy transport before the callback's policy and mutex.

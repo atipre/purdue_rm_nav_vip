@@ -1,0 +1,44 @@
+# Proposed SOFTWARE diagnostics on the preserved maze; not agreed hardware acceptance.
+schema_version: 1
+scenarios:
+  - id: open
+    kind: navigate
+    goal: [2.0, 0.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    timeout: 90.0
+  - id: detour
+    kind: navigate
+    goal: [-2.0, 2.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    timeout: 120.0
+  - id: passage
+    kind: navigate
+    goal: [4.8, -3.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    timeout: 120.0
+    passage:
+      cross_section_x: 3.5
+      lower_y: -4.0
+      upper_y: -2.0
+      review: proposed_geometry_only_host_trial_pending
+  - id: cancel
+    kind: cancel
+    goal: [-2.0, 2.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    cancel_after: 3.0
+    timeout: 90.0
+  - id: occupied
+    kind: occupied
+    goal: [0.0, 5.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    timeout: 60.0
+  - id: outside_map
+    kind: outside_map
+    goal: [11.0, 0.0, 0.0]
+    initial_guess: [0.0, 0.0, 0.0]
+    timeout: 60.0
+  - id: offset_initialization
+    kind: navigate
+    goal: [2.0, 0.0, 0.0]
+    initial_guess: [0.15, -0.10, 0.10]
+    timeout: 90.0

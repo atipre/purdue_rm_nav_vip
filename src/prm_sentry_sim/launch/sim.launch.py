@@ -15,6 +15,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from prm_sentry_description.model import load_profile, render_model
 from prm_sentry_sim.contact_configuration import instrument_contacts
+from prm_sentry_sim.stress import stress_configuration
 
 
 def setup(context):
@@ -38,6 +39,8 @@ def setup(context):
     if planar not in ('true', 'false'):
         raise ValueError('planar_odometry must be true or false')
     sdf, urdf = render_model(p, desc / 'models/provisional.sdf.in', planar_odometry=planar == 'true')
+    sdf, scan_stress = stress_configuration(sdf, LaunchConfiguration('stress', default='nominal').perform(context),
+                                            LaunchConfiguration('stress_seed', default='1').perform(context))
     record = LaunchConfiguration('record_collisions').perform(context).lower()
     if record not in ('true', 'false'):
         raise ValueError('record_collisions must be true or false')
@@ -90,6 +93,8 @@ def setup(context):
         return []
 
     processes = [gazebo, bridge, rsp] + ([gate] if start_gate == 'true' else [])
+    if scan_stress is not None:
+        processes.append(Node(package='prm_sentry_sim', executable='scan_stress', parameters=[scan_stress], output='screen'))
     actions = [RegisterEventHandler(OnProcessExit(target_action=spawn, on_exit=spawn_exit)),
                RegisterEventHandler(OnShutdown(on_shutdown=cleanup))]
     for process in processes:
@@ -103,6 +108,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('headless', default_value='true', description='Server with EGL sensors; false starts GUI'),
         DeclareLaunchArgument('world', default_value='training', choices=['training', 'maze']),
+        DeclareLaunchArgument('stress', default_value='nominal', choices=['nominal', 'scan_noise', 'scan_dropout', 'odom_bias']),
+        DeclareLaunchArgument('stress_seed', default_value='1'),
         DeclareLaunchArgument('x', default_value='0.0'),
         DeclareLaunchArgument('y', default_value='0.0'),
         DeclareLaunchArgument('yaw', default_value='0.0'),

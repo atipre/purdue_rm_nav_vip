@@ -27,7 +27,9 @@ from prm_sentry_sim.collision_status import parse_status, require_fresh
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--drive', action='store_true', help='Authorize intentional contact in the isolated simulator')
+    parser.add_argument('--output', type=Path, help='Exclusive result path; existing files are not overwritten')
     args = parser.parse_args()
+    if args.output is not None and args.output.exists(): parser.error('Result path already exists; choose a new path before driving')
     stop = [False]
     signal.signal(signal.SIGINT, lambda *_: stop.__setitem__(0, True))
     signal.signal(signal.SIGTERM, lambda *_: stop.__setitem__(0, True))
@@ -179,7 +181,7 @@ def main():
                 publisher.publish(Twist()); rclpy.spin_once(node, timeout_sec=.03)
         if 'status' in latest:
             record['final_status'] = dict(latest['status'][0].values, stamp_ns=latest['status'][0].stamp_ns)
-        output = Path('results')/('collision_check_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
+        output = args.output or Path('results')/('collision_check_'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.json')
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open('x') as stream:
             json.dump(record, stream, indent=2); stream.write('\n')

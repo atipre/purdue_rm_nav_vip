@@ -33,6 +33,14 @@ The original Purdue model-level monitor uses that public component API, retains 
 
 Installed ROS–Gazebo bridge 0.244.26 headers and matching official source ros_gz_bridge/src/convert/ros_gz_interfaces.cpp were inspected: convert_gz_to_ros(Param, ParamVec) preserves header and flat typed names. The monitor reuses ignition.msgs.Param -> ros_gz_interfaces/msg/ParamVec unchanged, not a custom ROS message. Source: https://github.com/gazebosim/ros_gz/blob/0.244.26/ros_gz_bridge/src/convert/ros_gz_interfaces.cpp. New counter, registry helper, plugin, parser, diagnostics and tests are original Apache-2.0 project code. No source dependency or maze asset is added.
 
+## November 9 MPPI assessment and original evaluation code
+
+Installed nav2_mppi_controller is 1.1.20-1jammy.20260908.012051. Inspected its installed motion_models.hpp, models/optimizer_settings.hpp and mppic.xml plus official Navigation2 tag 1.1.20 nav2_mppi_controller/README.md and src/optimizer.cpp. Motion model Omni supports lateral control; model_dt is tied to the 20 Hz controller period. This Humble revision has no newer ax_max/ay_max-style optimizer constraints, so such parameters are NOT invented. Reuse is through unchanged binary plugins. Reference: https://github.com/ros-navigation/navigation2/tree/1.1.20/nav2_mppi_controller.
+
+The parameter structure in new config/mppi.yaml is adapted from that Apache-2.0 README example, with attribution retained: Omni instead of differential, reduced matched component limits, full-footprint CostCritic, a shorter/lower-batch proposed CPU workload, no forward-preference/path-heading bias and no visualization. Critic weights/other source-default-like fields are provisional settings, not tuned results. Default DWB is untouched; dwb_matched is the explicit speed-envelope comparator. No PolarBear controller or MPPI implementation is copied into the project.
+
+The original preflight checks lifecycle state rather than assuming an action endpoint is active. AMCL pose QoS/service/initialization behavior was rechecked against nav2_amcl/src/amcl_node.cpp at tag 1.1.20 (reliable transient-local pose publication). The new C++ trajectory and synthetic-scan processors, pose-stop diagnostics, isolated runner/reporting, static scenario checks and read-only CAD preparation are original Apache-2.0 project code. No custom ROS messages or additional source dependency imports are introduced. The team CAD is user-confirmed current design, not an upstream asset licensed for automatic redistribution; only small original handoff metadata is added, never CAD/images.
+
 ## Licenses
 
 Project source: Apache-2.0; standard license text retained as LICENSE.

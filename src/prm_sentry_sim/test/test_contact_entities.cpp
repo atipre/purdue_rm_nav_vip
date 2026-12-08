@@ -4,11 +4,38 @@
 #include <ignition/gazebo/components/World.hh>
 #include <ignition/gazebo/components/Model.hh>
 #include <ignition/gazebo/components/Link.hh>
+#include <sdf/Plugin.hh>
+#include <sdf/parser.hh>
 #include "prm_sentry_sim/contact_entities.hpp"
+#include "prm_sentry_sim/contact_shape_config.hpp"
 namespace
 {
 namespace gz = ignition::gazebo;
 using namespace prm_sentry_sim;
+
+TEST(ContactShapes, ReadsEveryRepeatedGazeboPluginElement)
+{
+  sdf::SDFPtr parsed(new sdf::SDF());
+  ASSERT_TRUE(sdf::init(parsed));
+  ASSERT_TRUE(sdf::readString(R"(<sdf version='1.8'><model name='robot'>
+    <link name='base'/><plugin name='monitor' filename='monitor.so'>
+      <robot_collision>base::shape</robot_collision>
+      <robot_collision>support_0::shape</robot_collision>
+      <robot_collision>support_1::shape</robot_collision>
+      <world_name>maze</world_name>
+      <support_collision>support_0::shape</support_collision>
+      <support_collision>support_1::shape</support_collision>
+    </plugin></model></sdf>)", parsed));
+  sdf::Plugin plugin;
+  ASSERT_TRUE(plugin.Load(parsed->Root()->GetElement("model")->GetElement("plugin")).empty());
+  const auto config = plugin.ToElement();
+  const auto shapes = read_contact_shapes(*config);
+  EXPECT_EQ(shapes.robot, (std::set<std::string>{"base::shape", "support_0::shape", "support_1::shape"}));
+  EXPECT_EQ(shapes.supports, (std::set<std::string>{"support_0::shape", "support_1::shape"}));
+  ASSERT_TRUE(config->GetElement("support_collision")->Set(std::string("unmonitored::shape")));
+  EXPECT_THROW(read_contact_shapes(*config), std::invalid_argument);
+}
+
 template<class Kind>
 gz::Entity entity(gz::EntityComponentManager & ecm, const std::string & name, gz::Entity parent = gz::kNullEntity)
 {

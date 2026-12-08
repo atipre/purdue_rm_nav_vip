@@ -22,6 +22,7 @@
 #include <ignition/transport/Node.hh>
 #include "prm_sentry_sim/contact_counter.hpp"
 #include "prm_sentry_sim/contact_entities.hpp"
+#include "prm_sentry_sim/contact_shape_config.hpp"
 
 namespace prm_sentry_sim
 {
@@ -33,19 +34,6 @@ std::string csv_string(const std::string & input)
   std::string result = "\"";
   for (char c : input) {result += c == '"' ? "\"\"" : std::string(1, c);}
   return result+'"';
-}
-std::set<std::string> elements(const std::shared_ptr<const sdf::Element> & sdf, const std::string & key)
-{
-  std::set<std::string> result;
-  if (sdf->HasElement(key)) {
-    auto item = sdf->Clone()->GetElement(key);
-    while (item) {
-      if (!result.insert(item->Get<std::string>()).second) {throw std::invalid_argument("Duplicate "+key);}
-      item = item->GetNextElement(key);
-    }
-  }
-  if (result.empty()) {throw std::invalid_argument("Missing "+key);}
-  return result;
 }
 }  // namespace
 
@@ -78,14 +66,12 @@ public:
     } catch (const std::exception & e) {ignerr << "Collision summary: " << e.what() << '\n';}
   }
   void Configure(const gz::Entity & entity, const std::shared_ptr<const sdf::Element> & sdf,
-    gz::EntityComponentManager &, gz::EventManager &) override
+    gz::EntityComponentManager &, gz::EventManager &) override try
   {
     model_ = entity;
-    expected_ = elements(sdf, "robot_collision");
-    supports_ = elements(sdf, "support_collision");
-    if (!std::includes(expected_.begin(), expected_.end(), supports_.begin(), supports_.end())) {
-      throw std::invalid_argument("Ground supports must be monitored robot collisions");
-    }
+    auto shapes = read_contact_shapes(*sdf);
+    expected_ = std::move(shapes.robot);
+    supports_ = std::move(shapes.supports);
     ground_ = sdf->Get<std::string>("ground_collision");
     world_ = sdf->Get<std::string>("world_name");
     profile_ = sdf->Get<std::string>("profile_name");
@@ -103,9 +89,16 @@ public:
           std::fflush(csv_.get()) != 0) {throw std::runtime_error("Cannot write collision CSV header");}
       ignmsg << "Collision evidence CSV: " << path_.string()+".csv" << '\n';
     }
+    configured_ = true;
+  }
+  catch (const std::exception & e)
+  {
+    csv_.reset();
+    ignerr << "CollisionMonitor disabled. Collision measurements are unavailable: " << e.what() << '\n';
   }
   void PreUpdate(const gz::UpdateInfo & info, gz::EntityComponentManager & ecm) override
   {
+    if (!configured_) {return;}
     if (info.simTime < last_sim_time_) {
       ++epoch_; counter_ = ContactCounter(); last_publish_ns_ = -1;
       last_robot_.clear(); last_other_.clear();
@@ -119,6 +112,7 @@ public:
   }
   void PostUpdate(const gz::UpdateInfo & info, const gz::EntityComponentManager & ecm) override
   {
+    if (!configured_) {return;}
     const auto stamp = std::chrono::duration_cast<std::chrono::nanoseconds>(info.simTime).count();
     const auto dt = std::chrono::duration_cast<std::chrono::nanoseconds>(info.dt).count();
     if (info.paused || stamp <= 0 || dt <= 0) {return;}
@@ -198,6 +192,7 @@ private:
   std::filesystem::path path_;
   using File = std::unique_ptr<FILE, int (*)(FILE *)>;
   File csv_{nullptr, &std::fclose};
+  bool configured_{false};
   bool configuration_complete_{false};
   uint64_t epoch_{0};
   int64_t last_publish_ns_{-1};

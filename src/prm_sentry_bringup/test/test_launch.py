@@ -100,3 +100,12 @@ def test_reject_incompatible_navigation_mode(invalid):
     profile = desc/'config'/('provisional_diff_drive.yaml' if invalid == 'diff_profile' else 'provisional_omni.yaml')
     with pytest.raises(ValueError):
         module.setup(context(profile, 'lio' if invalid == 'estimated_mode' else 'ground_truth'))
+
+
+def test_rviz_goal_tool_has_panel_to_dispatch_action():
+    bringup = Path(get_package_share_directory('prm_sentry_bringup'))
+    config = yaml.safe_load((bringup / 'rviz' / 'navigation.rviz').read_text())
+    assert any(tool['Class'] == 'nav2_rviz_plugins/GoalTool'
+               for tool in config['Visualization Manager']['Tools'])
+    # Humble's GoalTool passes the clicked pose to the panel, which sends the action.
+    assert any(panel['Class'] == 'nav2_rviz_plugins/Navigation 2' for panel in config['Panels'])

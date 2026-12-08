@@ -1,18 +1,12 @@
 # AMCL diagnostic-scan localization
 
-Implemented and build/unit checked, with one host three-goal navigation run and a saved localization-error recording inspected locally. See docs/validation.md for the measurements; repeatability, offset-initialization recovery and collision counts remain unvalidated. This is a flat-world, planar-scanner baseline, not Livox emulation or a calibrated physical-wheel model. The existing ground_truth launch remains the debugging baseline.
+AMCL uses a planar scan, the maze occupancy map, and command-integrated odometry. The [validation record](validation.md) shows the three-goal host run and its localization error. Repeatability and offset-initialization recovery remain open.
 
 ## Build and first run
 
-Stop all previous simulator/navigation launches and manual publishers. From the repository root:
+Build and prepare both terminals as in the [README](../README.md). Stop previous launches and manual publishers. In terminal A:
 
 ```bash
-source /opt/ros/humble/setup.bash
-rosdep install --from-paths src --ignore-src --rosdistro humble -y
-colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
-source install/setup.bash
-colcon test --return-code-on-test-failure
-colcon test-result --verbose
 ros2 launch prm_sentry_bringup navigation.launch.py localization:=amcl headless:=false rviz:=true
 ```
 
@@ -83,4 +77,4 @@ No map->odom before seed is expected. After seed, check map delivery, /sim/scan 
 
 No /amcl_pose: inspect initial guess/frame and lifecycle state. The pose is scan/filter-update driven, not promised at a fixed rate while stationary. Runtime diagnosis must distinguish filter updates from AMCL's TF republishes. No controller progress: confirm the 0.15 m DWB/checker tolerance consistency remains, inspect command-derived velocity input and estimated pose before tuning. Keep the 0.3 s wall-time gate watchdog; very low real-time factor can cause command expiry.
 
-The agent sandbox still denies Gazebo sockets; native host validation is required. No physical UART nodes, firmware edits or hardware-calibrated limits are introduced by this mode.
+For the live run, use a native Ubuntu terminal with working graphics and local ROS/Gazebo networking.

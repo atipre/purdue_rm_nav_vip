@@ -1,12 +1,14 @@
-# Hardware evidence and open questions — October 20, 2026
+# Hardware evidence and open questions — updated November 9, 2026
 
-The developer is implementing this project alone. Mechanical and controls are information providers, not assigned software owners. All numeric model values remain provisional.
+Mechanical and controls provide the hardware inputs for the simulation. All numeric model values remain provisional.
+
+The team confirmed the CAD supplied by the team lead as the current design on November 2. It includes a MID-360 model and a nominal 152 mm omni wheel. The simulation still needs a complete neutral assembly export, operating mass properties, the selected IMU, and verified controls data before it can use a hardware profile. Individual plate dimensions and nominal wheel diameter provide part-level design information. See the [CAD handoff](hardware_import.md) for the required exports and validation tools.
 
 ## Evidence categories
 
-Confirmed by user: omnidirectional chassis; camera above the barrel; LiDAR on an elevated tower; flat-ground navigation first, avoiding ramps. User tentatively identified a Livox sensor and a possible control-board IMU; exact models and locations remain unconfirmed.
+The team confirmed an omnidirectional chassis, a camera above the barrel, and LiDAR on an elevated tower. The initial navigation scope is flat ground. A Livox sensor and a control-board IMU are candidates pending confirmation of the installed hardware and mounts.
 
-Local-only photograph: src/prm_sentry_description/IMG_20261020_094649204_HDR.jpg, SHA256 d7b18c26b35932a78d6dd82d79503d01ffc10c07a345dddc280599b0c3795a46. The image remains unchanged but is deliberately excluded from Git; a fresh clone does not contain it or require it to run. Visible rollers support an omni-wheel interpretation; a tall frame, upper overhang and articulated-looking launcher are visible. The photo does not establish scale, full wheel layout, sensor part numbers, IMU location, center of mass or which upper structures rotate together. No dimensions were measured from it.
+The reference photograph is stored separately from the versioned source (SHA-256 `d7b18c26b35932a78d6dd82d79503d01ffc10c07a345dddc280599b0c3795a46`). It shows wheel rollers, a tall frame, an upper overhang, and a separate launcher assembly. Scale, full wheel layout, sensor models, IMU location, center of mass, and articulation remain open hardware inputs.
 
 Reversible simulation assumptions: rigid tower fixed to chassis; fixed neutral yaw/pitch launcher; low diagnostic scanner separate from elevated lidar_mount_link; generic IMU at the base origin. These are not physical-robot assertions.
 

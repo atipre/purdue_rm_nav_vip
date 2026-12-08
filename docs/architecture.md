@@ -4,7 +4,9 @@ The default launch uses Fortress Physics, Sensors, Imu and upstream OdometryPubl
 
 ## Model and drive
 
-The user confirmed omni capability. The photograph supports double-row omni-style wheels, an elevated frame/overhang, and a separate launcher assembly. Wheel kinematics and all numerical dimensions remain unconfirmed. The default YAML has a new provisional_omni profile; the older differential profile is an explicitly selected diagnostic.
+The `prm_sentry_evaluation` package runs the navigation stack with independent C++ trajectory recording, scenario definitions, and Python orchestration and reporting. Read-only preflight lives in `prm_sentry_bringup`, and runtime scan stress lives in `prm_sentry_sim`. DWB and nominal sensor inputs are the defaults. The [evaluation guide](evaluation.md) documents scenario inputs, measurements, and the validation procedure.
+
+The team confirmed the omnidirectional chassis. The reference photograph shows paired wheel rows, an elevated frame with an overhang, and a separate launcher assembly. Measured wheel kinematics and dimensions are still needed. The default profile is `provisional_omni`. The differential profile is available for diagnostics.
 
 Omni geometry is generated once into SDF and a matching URDF. Fixed box links represent the chassis, uprights, top beam and neutral launcher; each has an analytic mass/inertia. Explicit low-friction spherical contacts support the proxy. Decorative paired wheel disks are not an assertion about wheel count, axle layout, roller dynamics or encoder feedback. The tower mount is fixed to the chassis and launcher yaw/pitch are held fixed at neutral as reversible assumptions.
 
@@ -39,9 +41,11 @@ Contact evaluation is an independent physics branch: CollisionMonitor requests p
 
 ## Sensors and transforms
 
+Optional scan stress inserts /sim/scan -> synthetic_scan_stress -> /sim/scan_nav; only explicit scan_noise/scan_dropout modes route AMCL and both obstacle layers through it. Original acquisition stamps/frame and raw diagnostics are retained. odom_bias instead adjusts only the existing sole proxy odometry/TF producer, not physical truth/forces. No noise values are asserted to match the installed LiDAR/IMU/encoders. controller:=mppi selects unchanged upstream Humble Omni MPPI; paired dwb_matched uses the same reduced component envelope, planner/map/footprint/tolerances and physical proxy. The original default dwb remains separately selectable and host-baselined. No improvement is claimed without repeated measured outcomes.
+
 The low scanner uses debug_scan_link, 720 horizontal rays, 0.1–12 m, 10 Hz. The generic IMU uses imu_link at 100 Hz. The tower's lidar_mount_link and launcher's camera_mount_link have no sensor plugins; no exact Livox model, camera intrinsics, acquisition pattern, per-point timing or IMU hardware placement is claimed. Fixed mounts are generated consistently into SDF and URDF. Self-returns and scanner field of view need runtime inspection before perception reuse.
 
-Only the drive produces odom-to-base_link. robot_state_publisher owns the fixed structural/mount edges. Standalone sim has no map-to-odom publisher; navigation explicitly adds the correction below. All ROS nodes use_sim_time=true; steady time is used only for freshness and publication scheduling, not data timestamp generation. Namespace is single-robot root, data under /sim, global /tf and /tf_static, unprefixed frame IDs. No multi-robot support is implied.
+The drive owns the local odometry transform. It publishes `odom → base_link` by default in the standalone simulation and in ground-truth navigation. AMCL mode selects planar odometry, so the drive publishes `odom → base_footprint` and `robot_state_publisher` publishes the fixed `base_footprint → base_link` transform along with the other structural and mount transforms. The navigation launch selects the `map → odom` publisher. ROS nodes use `use_sim_time=true` for message timestamps and steady time for freshness and scheduling. The stack runs one robot in the root namespace with simulation data under `/sim`, global `/tf` and `/tf_static` topics, and unprefixed frame IDs.
 
 ## Ground-truth Nav2 baseline (initial host smoke trials recorded)
 

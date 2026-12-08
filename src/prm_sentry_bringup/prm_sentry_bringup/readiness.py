@@ -25,7 +25,7 @@ def blockers(facts):
         ('scan_tf', 'Scan frame cannot be transformed to base_link at its acquisition time'),
         ('truth_fresh', 'Evaluation ground truth missing/stale'),
         ('tf_current', 'Current map->base_link TF unavailable; check initialization and TF chain'),
-        ('tf_unique', 'TF ownership missing, inconsistent or changed; inspect observed_tf_sources and parents'),
+        ('tf_unique', 'Expected map->odom edge missing or a TF frame has multiple observed parents'),
         ('parameters_valid', 'Navigation mode, controller or simulation-time parameters unverified'),
     ):
         if not facts.get(key): errors.append(explanation)
@@ -42,7 +42,8 @@ class NavigationProbe:
         self.node, self.expected_mode = node, expected_mode
         self.buffer = Buffer(cache_time=Duration(seconds=10))
         self.listener = TransformListener(self.buffer, node, spin_thread=False)
-        self.messages, self.states, self.parameters, self.edges = {}, {}, {}, {}
+        self.messages, self.states, self.parameters = {}, {}, {}
+        self.edges = set()
         self.mode = None
         self.clock_ns = 0; self.clock_changed = 0.; self.last_poll = -100.
         self.clients, self.pending = {}, {}
@@ -71,10 +72,11 @@ class NavigationProbe:
     def receive(self, key, message):
         self.messages[key] = (message, time.monotonic())
 
-    def tf(self, message, info):
-        source = bytes(info.publisher_gid).hex()
+    def tf(self, message):
+        # Humble's rclpy executor passes the message alone. Its callback cannot
+        # attribute two messages on the same edge to different publishers.
         for t in message.transforms:
-            self.edges.setdefault((t.header.frame_id, t.child_frame_id), set()).add(source)
+            self.edges.add((t.header.frame_id, t.child_frame_id))
 
     def poll(self):
         now = time.monotonic()
@@ -146,7 +148,7 @@ class NavigationProbe:
             tf_current = self.buffer.can_transform('map', 'base_link', Time(nanoseconds=self.clock_ns-100_000_000))
         parents = {}
         for parent, child in self.edges: parents.setdefault(child, set()).add(parent)
-        unique = ('map','odom') in self.edges and not any(len(sources) > 1 for sources in self.edges.values()) and not any(len(p) > 1 for p in parents.values())
+        unique = ('map', 'odom') in self.edges and all(len(p) == 1 for p in parents.values())
         scan_tf = scan is not None and bool(scan.header.frame_id) and self.buffer.can_transform(
             'base_link', scan.header.frame_id, Time.from_msg(scan.header.stamp))
         truth_valid = False
@@ -165,7 +167,7 @@ class NavigationProbe:
                      amcl_initialized='amcl' in self.messages and self.messages['amcl'][0].header.frame_id == 'map',
                      lifecycle={name: self.states.get(name, (None, 0))[0] if now-self.states.get(name, (None, 0))[1] < 3 else None
                                 for name in self.services}, scan_topic=self.scan_topic, controller_plugin=plugin,
-                     observed_tf_sources={parent+'->'+child:len(sources) for (parent,child),sources in self.edges.items()},
+                     observed_tf_edges=[f'{parent}->{child}' for parent,child in sorted(self.edges)],
                      observed_multiple_parents={child:sorted(p) for child,p in parents.items() if len(p)>1},
                      simulation_seconds=self.clock_ns*1e-9)
         errors = blockers(facts)

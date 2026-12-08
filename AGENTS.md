@@ -16,4 +16,8 @@ AMCL alone owns map->odom; proxy owns odom->base_footprint; RSP owns base_footpr
 Ground truth may enter only the evaluation/goal tools in AMCL mode, never initialization or localization feedback.
 Collision metrics are evaluation only. Exclude only exact configured support-ground/self pairs, never blanket-ignore body-floor contact.
 Missing contact backend proof, coverage, freshness or a stable run/epoch means unknown, not zero collisions.
+Evaluation truth must not guide controllers, localization, initialization or stress generation.
+Benchmark may signal only process groups it creates; use isolated ROS_DOMAIN_ID and IGN_PARTITION, never pkill.
+MPPI and synthetic stress are experimental; preserve default DWB/nominal behavior and never invent improvement results.
+Current CAD is user-confirmed authoritative design; do not ask for that confirmation again. Neutral assembly export/mass/IMU/controls remain unresolved.
 Do not invent achieved milestone dates, simulation evidence, hardware values or protocols.

@@ -6,7 +6,8 @@ from types import SimpleNamespace as Object
 from rclpy.time import Time
 from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import LaserScan
-from geometry_msgs.msg import PoseWithCovarianceStamped
+from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
+from tf2_msgs.msg import TFMessage
 from prm_sentry_bringup.readiness import blockers
 from prm_sentry_bringup.controller_config import configure_controller
 from prm_sentry_bringup.observations import StopObservation
@@ -51,7 +52,7 @@ def test_pose_stop_requires_observed_quiet_time_not_ack_or_gap():
     assert not missing.confirmed
 
 
-def test_snapshot_exposes_paused_clock_missing_initialization_and_observed_tf_owners():
+def test_snapshot_exposes_paused_clock_missing_initialization_and_conflicting_tf_parents():
     # Real ROS message types, no ROS context/sockets; exercise snapshot assembly.
     probe=object.__new__(NavigationProbe)
     probe.poll=lambda:None
@@ -59,7 +60,15 @@ def test_snapshot_exposes_paused_clock_missing_initialization_and_observed_tf_ow
     probe.mode='amcl';probe.expected_mode='amcl'
     probe.buffer=Object(can_transform=lambda *args:True)
     probe.scan_topic='/sim/scan'
-    probe.edges={('map','odom'):{'one'},('odom','base_footprint'):{'two'},('base_footprint','base_link'):{'three'}}
+    probe.edges=set()
+    def observe_edge(parent, child):
+        transform = TransformStamped()
+        transform.header.frame_id = parent
+        transform.child_frame_id = child
+        probe.tf(TFMessage(transforms=[transform]))
+
+    for parent, child in [('map', 'odom'), ('odom', 'base_footprint'), ('base_footprint', 'base_link')]:
+        observe_edge(parent, child)
     probe.services={'map_server':None,'amcl':None,'bt_navigator':None}
     probe.states={key:(3,time.monotonic()) for key in probe.services}
     probe.param_requests={key:['use_sim_time'] for key in ('map_server','amcl','controller_server','bt_navigator')}
@@ -74,9 +83,10 @@ def test_snapshot_exposes_paused_clock_missing_initialization_and_observed_tf_ow
     assert probe.snapshot()['ready']
     probe.clock_changed=time.monotonic()-2
     assert not probe.snapshot()['facts']['clock_advancing']
-    probe.clock_changed=time.monotonic();probe.messages.pop('amcl');probe.edges[('map','odom')].add('other')
+    probe.clock_changed=time.monotonic();probe.messages.pop('amcl')
+    observe_edge('world', 'odom')
     report=probe.snapshot()
-    assert not report['ready'] and report['facts']['observed_tf_sources']['map->odom']==2
+    assert not report['ready'] and report['facts']['observed_multiple_parents']['odom']==['map','world']
     assert any('initial guess' in reason for reason in report['blockers'])
 
 

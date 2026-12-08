@@ -70,6 +70,17 @@ The legacy differential profile uses DiffDrive wheel odom/TF and lidar_link for 
 
 The monitor reads every robot collision's Fortress physics feedback at each unpaused physics step. It owns no TF or motion command. Ground support identities are exact configuration; body-floor contact is counted. Healthy zero requires full coverage plus observed normal floor contact; loss/invalidity is unknown. Native CSV/summary writing defaults on; results_dir is shared with navigation's localization recorder. The goal runner records a cumulative-counter window separately from action success; a pre-existing active contact is not collision-free even with zero new episodes. See collisions.md for schema, 0.1 s episode separation, resets, positive-control test and remaining live-validation requirement.
 
+## November 9 evaluation and stress interfaces
+
+| Topic / service | Type | Producer / consumers | Frame / units | Stamp / expected rate |
+|---|---|---|---|---|
+| /plan | nav_msgs/msg/Path | Upstream NavFn / DWB or MPPI and passive trajectory_recorder | map; meters | Planner simulation stamp; planning/replanning driven, not guaranteed fixed rate |
+| /sim/scan_nav (scan stress only) | sensor_msgs/msg/LaserScan | C++ synthetic_scan_stress / AMCL and both obstacle layers | Original debug_scan_link; meters/radians | Original raw stamp; noise retains input rate, dropout intentionally reduces it stochastically |
+| /NODE/get_state | lifecycle_msgs/srv/GetState | Each upstream lifecycle node / preflight | N/A | Wall-bounded read-only startup requests |
+| /NODE/get_parameters | rcl_interfaces/srv/GetParameters | Existing ROS parameter services / preflight | Parameter-specific | Wall-bounded requests; mode, actual scan/controller and use_sim_time verification |
+
+trajectory_recorder reads /plan and independent /sim/ground_truth, never publishes control/TF, and writes up to 10 Hz simulation-time CSV. Its same-world/map convention is specific to this maze. Synthetic odometry scaling changes the EXISTING sole odom/TF publisher's dead-reckoning pose/twist, not physics/truth or TF ownership. The scan stress node never changes stamps/frame or raw /sim/scan. Default nominal mode adds no scan node and preserves existing inputs. Benchmark isolation uses ROS_DOMAIN_ID plus per-trial IGN_PARTITION; it is single-robot execution, not multi-robot support or a hardware security boundary. See evaluation.md for exact measurement definitions, process ownership and unvalidated runtime checks.
+
 ## Hardware boundary
 
 No UART node, firmware changes or custom ROS messages. Before real integration confirm the controls team's existing command and feedback contract, including whether yaw means rate or angle and whether forward follows chassis, gimbal or field.

@@ -1,19 +1,13 @@
 # Official maze navigation workflow
 
-Status: implemented and build/unit/schema checked. The first host goal aborted 0.212 m short; after correcting the DWB/goal-checker tolerance mismatch, open-route and detour goals succeeded. The user also confirmed cancellation with an observed stop, occupied-goal rejection, and no visually observed collision on the detour. See validation.md for exact trial results; repeatability and instrumented collisions are not established. Ground-truth mode deliberately isolates planning/following from sensor-localization errors. It is not evidence that AMCL, LIO or real sensors work. The low planar scan is a diagnostic substitute, not a Livox MID360 simulation.
+Ground-truth mode uses Gazebo pose to isolate planning and path following. The [validation record](validation.md) covers the open route, obstacle detour, cancellation with observed stop, and occupied goal that was accepted and then aborted. The low planar scan is a diagnostic substitute for the physical LiDAR.
 
 ## First host run
 
-Stop the previous simulation and all manual publishers. From the repository root:
+Build and prepare both terminals as in the [README](../README.md). Stop the previous simulation and all manual publishers. In terminal A:
 
 ```bash
-source /opt/ros/humble/setup.bash
-rosdep install --from-paths src --ignore-src --rosdistro humble -y
-colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo
-source install/setup.bash
-colcon test --return-code-on-test-failure
-colcon test-result --verbose
-ros2 launch prm_sentry_bringup navigation.launch.py headless:=false rviz:=true
+ros2 launch prm_sentry_bringup navigation.launch.py localization:=ground_truth headless:=false rviz:=true
 ```
 
 In another terminal, source the same two setup scripts. Wait for all five Nav2 nodes to become active. Start with inspection, then the first short open goal:
@@ -50,7 +44,7 @@ All invocations use python3 tools/nav_goal.py followed by the arguments above. D
 
 The JSON file in results/ records attempted goals, action outcome, wall/simulation durations and final XY/yaw error from a fresh physical world pose, independently of command-integrated odom. For a dataset, success rate is successful actions divided by attempted goals (exclude startup failures with attempted=0, retain them as failures of setup). Use fixed profiles, map revision, seeds if introduced, and the same trials for controller comparisons. These goals are debugging cases, not an agreed acceptance dataset.
 
-Native physics contact measurement is implemented but still needs the host positive-control test in collisions.md. New goal runs record episode deltas and collision_free only with verified telemetry; --require-collision-monitor refuses an unmeasured start. Historical collisions=null stays unknown, not zero. Continue observer-noted contact/tipping evidence separately. Path tracking error still needs synchronized truth-to-path distance recording. Ground truth is independent of dead reckoning but guides this mode: its results cannot quantify sensor localization accuracy.
+The [contact monitor](collisions.md) records episode deltas when telemetry is verified. `--require-collision-monitor` requires ready telemetry before the goal. The intentional-contact positive control remains pending. See [evaluation](evaluation.md) for synchronized path tracking measurements. Ground truth guides this mode and cannot serve as an independent measure of localization accuracy here.
 
 ## Troubleshooting and limits
 
@@ -64,4 +58,4 @@ A stop around 0.15–0.25 m from the goal exposed differing DWB/checker threshol
 
 The watchdogs use wall time while Nav2 runs on simulation time. At very low real-time factor a healthy 20 Hz simulation-time controller may miss the 0.3 s wall-time input deadline. Record real-time factor and reduce rendering/compute load first; do not silently relax a stopping bound and call it a performance improvement.
 
-Ctrl-C the launch and check owned process IDs. The sandbox startup failure required forced lifecycle-manager termination after the service call lost its peer; normal live shutdown remains a separate host check. Never kill unrelated simulator processes.
+Stop with Ctrl-C and allow the launch to shut down its children. Check the terminal logs if any required process failed or stayed active.
